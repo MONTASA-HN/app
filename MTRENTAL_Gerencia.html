@@ -278,7 +278,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='0c3a72d4d2f9';
+  var APP_VERSION='8a37201c7e32';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -15804,6 +15804,7 @@ function _cliOrdenAlCerrar(o){
       var ce = e.contactoEmergencia || {}, ed = aFecha(e.fechaNacimiento) ? aniosEntre(aFecha(e.fechaNacimiento), new Date()) : null, dc = diasParaCumple(e.fechaNacimiento);
       return '<div class="card"><div class="nm">' + esc(e.nombreCompleto) + (dc === 0 ? ' 🎂' : '') + '</div>'
         + '<div class="sub" style="font-weight:700;color:#475467">💼 ' + esc(e.cargo || 'Sin cargo registrado') + '</div>'
+        + (window._heHorarioLinea ? window._heHorarioLinea(R, e.id) : '')   // (2026-11-30) horario de Gerencia
         + (function(pl){ var r = pl.roles.filter(function(x){ return x !== 'aviso' || pl.roles.length === 1; }).map(function(x){ return NOMBRE_ROL[x]; });
             return '<div class="sub">📋 En órdenes: <b>' + esc(pl.n) + '</b> · ' + (r.length ? r.join(', ') : '<span style="color:#b45309">no se elige en órdenes</span>') + '</div>'; })(entradaPlantilla(e))
         + '<div class="sub">🪪 Identidad: <b>' + esc(e.identidad || '—') + '</b></div>'
@@ -15833,6 +15834,7 @@ function _cliOrdenAlCerrar(o){
       + '<label>5. Fecha de nacimiento</label><input id="e-fn" type="date" value="' + esc(e.fechaNacimiento) + '">'
       + '<label>Felicitar en su cumpleaños como <span style="font-weight:400;color:#667085">(mensaje en todas las apps)</span></label><select id="e-trato"><option value="">— Sin indicar (mensaje neutro) —</option><option value="o"' + (e.trato === 'o' ? ' selected' : '') + '>Compañero</option><option value="a"' + (e.trato === 'a' ? ' selected' : '') + '>Compañera</option></select>'
       + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-top:10px"><input type="checkbox" id="e-enmant"' + (e.enMant ? ' checked' : '') + ' style="width:auto;margin:0"> 🔧 También aparece en órdenes de mantenimiento</label><div style="font-size:11px;color:#667085;margin:-2px 0 6px 26px">Se puede elegir en preventivos, correctivos y demás órdenes, sin contar en productividad ni en la Agenda.</div>'
+      + (window._heHorarioHTML ? window._heHorarioHTML(R, e) : '')   // (2026-11-30) horario laboral (solo Gerencia; horas extras)
       + '<label>6. Contacto de emergencia</label><input id="e-cn" placeholder="Nombre" value="' + esc(ce.nombre) + '" autocomplete="off">'
       + '<div class="g2" style="margin-top:6px"><div><input id="e-cp" placeholder="Parentesco (opcional)" value="' + esc(ce.parentesco) + '" autocomplete="off"></div><div><input id="e-ct" type="tel" placeholder="Teléfono del contacto" value="' + esc(ce.telefono) + '" autocomplete="off"></div></div>'
       + '<label>7. Dirección de vivienda (opcional)</label><textarea id="e-dir" rows="2">' + esc(e.direccion) + '</textarea>',
@@ -15840,6 +15842,7 @@ function _cliOrdenAlCerrar(o){
         var d = { nombreCompleto: val(w, 'e-nom').replace(/\s+/g, ' '), cargo: val(w, 'e-cargo'), nombreOrdenes: val(w, 'e-nord').replace(/\s+/g, ' '), identidad: fmtIdentidad(val(w, 'e-id')), telefono: fmtTel(val(w, 'e-tel')), cuentaBancaria: soloDigitos(val(w, 'e-cta')), fechaNacimiento: val(w, 'e-fn'), trato: val(w, 'e-trato'), enMant: !!(w.querySelector('#e-enmant') && w.querySelector('#e-enmant').checked),   // (2026-10-29)
          
           contactoEmergencia: { nombre: val(w, 'e-cn'), parentesco: val(w, 'e-cp'), telefono: fmtTel(val(w, 'e-ct')) }, direccion: val(w, 'e-dir') };
+        var _hor = window._heHorarioLeer ? window._heHorarioLeer(w) : undefined; if(_hor === false) return;   // (2026-11-30) horario laboral
         var falta = [];
         if(!d.nombreCompleto) falta.push('nombre completo');
         if(!d.cargo) falta.push('cargo o puesto');
@@ -15859,7 +15862,7 @@ function _cliOrdenAlCerrar(o){
         pin(function(){
           var id = e.id || ('emp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
           var reg = Object.assign({}, e, d, { id: id, activo: e.activo === false ? false : true, creado: e.creado || Date.now(), actualizado: Date.now() });
-          escribir('empleados/' + id, reg, e).then(function(){ return enlazarVacaciones(reg, e.nombreCompleto); }).then(function(){ aviso('Empleado guardado ✓'); w.remove(); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
+          escribir('empleados/' + id, reg, e).then(function(){ return enlazarVacaciones(reg, e.nombreCompleto); }).then(function(){ return window._heHorarioGuardar ? window._heHorarioGuardar(R, id, _hor) : null; }).then(function(){ aviso('Empleado guardado ✓'); w.remove(); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
         }, n ? '🔒 Agregar empleado' : '🔒 Guardar empleado');
       });
     var nomEl = w.querySelector('#e-nom'), nordEl = w.querySelector('#e-nord');
@@ -18653,6 +18656,94 @@ async function _mantCompartirAviso(equipoId){
 })();
 </script>
 <script>
+// ══ CÁLCULO DE HORAS EXTRAS (2026-11-30, Miguel: «el reporte de horas extras se hace en Gerencia») ════════════════════════════
+// Una sola fuente: este archivo se copia tal cual en MTRENTAL_Gerencia.html (prueba_he/aplicar.js) y lo usan las pruebas (casos.js).
+// Reglas (Miguel):
+//  · Ordinario = horario de la ficha: lunes a viernes y sábado (sin horario de sábado = el sábado no es día ordinario).
+//  · Fuera del horario, según la hora en que cae cada minuto: 25 % de 5:00 am a 7:00 pm · 50 % de 7:01 pm a 10:00 pm ·
+//    75 % de 10:01 pm a 4:59 am · 100 % TODO lo trabajado en domingo o feriado.
+//    Límites como el Excel de hoy: el minuto de las 7:00 pm es 25 %, el 50 % empieza 7:01 pm y el 75 % 10:01 pm.
+//  · Si el turno pasa de la medianoche, cada minuto se paga según el día en que cae (sábado → domingo = 100 % después de las 12).
+//  · Redondeo por DÍA y por PORCENTAJE al múltiplo de 0.5 más cercano (0.25 sube a 0.5; 0.75 sube a 1.0).
+(function(raiz){
+  var T25 = 300, T50 = 1141, T75 = 1321;   // minuto del día en que empieza cada tramo (5:00, 19:01, 22:01)
+  function min(hhmm){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || '').trim()); if(!m) return NaN; var h = +m[1], mi = +m[2]; return (h > 23 || mi > 59) ? NaN : h * 60 + mi; }
+  // (2026-11-30, Miguel: «no me deja escribir 17, 18, 19…») hora escrita a mano → 'HH:MM' (24 h) · '' si está vacía · null si no se entiende.
+  // Acepta 17:30 · 1730 · 17 · 7:30 · 730 · 17.30 · 5:30 pm · 5pm · 12am.
+  function hora(t){
+    t = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ''); if(!t) return '';
+    var ap = /(a\.?m\.?|p\.?m\.?)$/.exec(t), h, m, x; if(ap) t = t.slice(0, -ap[1].length);
+    if((x = /^(\d{1,2})[:.h,](\d{1,2})$/.exec(t))){ h = +x[1]; m = +x[2]; }
+    else if(/^\d{1,4}$/.test(t)){ if(t.length <= 2){ h = +t; m = 0; } else { h = +t.slice(0, t.length - 2); m = +t.slice(-2); } }
+    else return null;
+    if(ap){ if(h < 1 || h > 12) return null; if(ap[1][0] === 'p' && h < 12) h += 12; if(ap[1][0] === 'a' && h === 12) h = 0; }
+    if(h > 23 || m > 59) return null;
+    return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0');
+  }
+  function fechaMas(iso, dias){ var a = String(iso).split('-'), d = new Date(+a[0], +a[1] - 1, +a[2] + dias); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function diaSemana(iso){ var a = String(iso).split('-'); return new Date(+a[0], +a[1] - 1, +a[2]).getDay(); }   // 0 = domingo
+  function r05(h){ return Math.round(h * 2) / 2; }
+  // ventana ordinaria del día [ini, fin) en minutos, o null (domingo, feriado o día sin horario)
+  function ordinario(iso, horario, esFer){
+    var dw = diaSemana(iso); if(dw === 0 || esFer) return null;
+    var h = horario && (dw === 6 ? horario.sab : horario.lv); if(!h) return null;
+    var a = min(h.entra), b = min(h.sale); return (isFinite(a) && isFinite(b) && b > a) ? [a, b] : null;
+  }
+  // un registro { fecha, entra, sale } → minutos por tramo (sin redondear) o { error }
+  function minutos(reg, horario, feriados){
+    var a = min(hora(reg.entra)), b = min(hora(reg.sale));
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(String(reg.fecha || ''))) return { error: 'falta la fecha' };
+    if(!isFinite(a)) return { error: String(reg.entra || '').trim() ? 'la hora de entrada «' + reg.entra + '» no se entiende (ej. 17:30 o 5:30 pm)' : 'falta la hora de entrada' };
+    if(!isFinite(b)) return { error: String(reg.sale || '').trim() ? 'la hora de salida «' + reg.sale + '» no se entiende (ej. 17:30 o 5:30 pm)' : 'falta la hora de salida' };
+    if(a === b) return { error: 'la salida es igual a la entrada' };
+    if(b < a) b += 1440;   // sale al día siguiente
+    var m = { m25: 0, m50: 0, m75: 0, m100: 0, ord: 0, cruza: b > 1440 }, dias = {};
+    for(var t = a; t < b; t++){
+      var off = Math.floor(t / 1440), md = t % 1440, f = off ? fechaMas(reg.fecha, off) : reg.fecha;
+      var d = dias[f] || (dias[f] = { fer: !!(feriados && feriados[f]), dw: diaSemana(f) });
+      if(d.dw === 0 || d.fer){ m.m100++; continue; }
+      if(d.ord === undefined) d.ord = ordinario(f, horario, d.fer);
+      if(d.ord && md >= d.ord[0] && md < d.ord[1]){ m.ord++; continue; }
+      if(md >= T25 && md < T50) m.m25++; else if(md >= T50 && md < T75) m.m50++; else m.m75++;
+    }
+    return m;
+  }
+  // varios registros de UNA persona → por día (fecha del registro): minutos sumados y horas redondeadas, y el total
+  function persona(registros, horario, feriados){
+    var porDia = {}, errores = [];
+    (registros || []).forEach(function(reg, i){
+      if(!String(reg.entra || '').trim() && !String(reg.sale || '').trim()) return;   // (2026-11-30) día sin horas = no trabajó extra
+      var m = minutos(reg, horario, feriados); if(m.error){ errores.push({ i: i, error: m.error }); return; }
+      var d = porDia[reg.fecha] || (porDia[reg.fecha] = { m25: 0, m50: 0, m75: 0, m100: 0, ord: 0, n: 0 });
+      ['m25', 'm50', 'm75', 'm100', 'ord'].forEach(function(k){ d[k] += m[k]; }); d.n++;
+    });
+    var tot = { h25: 0, h50: 0, h75: 0, h100: 0 };
+    Object.keys(porDia).forEach(function(f){ var d = porDia[f];
+      d.h25 = r05(d.m25 / 60); d.h50 = r05(d.m50 / 60); d.h75 = r05(d.m75 / 60); d.h100 = r05(d.m100 / 60); d.total = d.h25 + d.h50 + d.h75 + d.h100;
+      tot.h25 += d.h25; tot.h50 += d.h50; tot.h75 += d.h75; tot.h100 += d.h100; });
+    tot.total = tot.h25 + tot.h50 + tot.h75 + tot.h100;
+    return { porDia: porDia, total: tot, errores: errores };
+  }
+  // ── feriados de Honduras (Código de Trabajo, art. 339) ──
+  // fijos + jueves, viernes y sábado de Semana Santa. Los del 3, 12 y 21 de octubre los junta el Gobierno en la «Semana Morazánica»
+  // con fechas que cambian cada año: se agregan a mano en la lista de Gerencia.
+  function pascua(y){ var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3),
+    h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451),
+    mes = Math.floor((h + l - 7 * m + 114) / 31), dia = ((h + l - 7 * m + 114) % 31) + 1; return y + '-' + String(mes).padStart(2, '0') + '-' + String(dia).padStart(2, '0'); }
+  function feriadosLey(y){
+    var p = pascua(y), o = {};
+    o[y + '-01-01'] = 'Año Nuevo'; o[fechaMas(p, -3)] = 'Jueves Santo'; o[fechaMas(p, -2)] = 'Viernes Santo'; o[fechaMas(p, -1)] = 'Sábado Santo';
+    o[y + '-04-14'] = 'Día de las Américas'; o[y + '-05-01'] = 'Día del Trabajo'; o[y + '-09-15'] = 'Día de la Independencia'; o[y + '-12-25'] = 'Navidad';
+    return o;
+  }
+  // lista que usa el cálculo: la de ley de esos años + lo que Gerencia agregó (texto) o quitó (false)
+  function feriadosEfectivos(anios, cambios){
+    var o = {}; (anios || []).forEach(function(y){ var l = feriadosLey(y); Object.keys(l).forEach(function(f){ o[f] = l[f]; }); });
+    Object.keys(cambios || {}).forEach(function(f){ if(cambios[f] === false) delete o[f]; else if(cambios[f]) o[f] = String(cambios[f]); });
+    return o;
+  }
+  raiz.NXHE = { hora: hora, min: min, minutos: minutos, persona: persona, ordinario: ordinario, r05: r05, fechaMas: fechaMas, diaSemana: diaSemana, feriadosLey: feriadosLey, feriadosEfectivos: feriadosEfectivos, pascua: pascua };
+})(typeof window !== 'undefined' ? window : module.exports);
 // ══ HORAS EXTRAS PARA NEXO RRHH (2026-11-19, Miguel) ═══════════════════════════════════════════════════════════════════
 // Solo Mantenimiento y Logística generan horas extra. Miguel sube aquí el Excel quincenal («FORMATO DE HORAS EXTRAS», hoja RESUMEN:
 // EMPRESA | NOMBRE | 25% | 50% | 75% | 100%) y Nexo RRHH lo jala solo al hacer la planilla; Elia lo puede ver y descargar allá.
@@ -18660,10 +18751,23 @@ async function _mantCompartirAviso(equipoId){
 //   rrhh/horasExtrasGer/datos/<periodo>_<ts> = { data: base64 }   (reglas v7)
 //   rrhh/horasExtrasGer/versiones/<periodo>/<ts> = lo mismo que el índice: TODAS las subidas quedan guardadas para revisiones
 //   (Miguel: «debe quedar guardado para futuras revisiones»); el índice apunta a la vigente (datoId).
+// ══ (2026-11-30, Miguel) EL REPORTE SE HACE EN GERENCIA ══ en vez de subir el Excel (que queda como plan B):
+//  · Por persona y por día: entrada, salida y descripción. NEXO calcula 25/50/75/100 con el horario de la ficha (NXHE, más abajo):
+//    25 % 5:00 am–7:00 pm · 50 % 7:01–10:00 pm · 75 % 10:01 pm–4:59 am · 100 % domingo y feriados; redondeo por día y % a 0.5.
+//  · Lo que viaja a Nexo RRHH es lo MISMO de siempre (índice con filas raiz/nombre/h25..h100 + el Excel generado con hoja RESUMEN):
+//    Nexo RRHH no cambia su forma de jalar. Además: filas[].empId, origen:'nexo' y rrhh/horasExtrasGer/detalle/<periodo> (para editar).
+//  · Editar = nueva versión (a Elia le sale «Gerencia actualizó el reporte → Volver a jalar»). Eliminar (con PIN) deja una marca
+//    { eliminado:true } en el índice: Nexo RRHH no lo jala y, si la planilla ya tenía esas horas, a Elia le sale el aviso para quitarlas.
+//  · Feriados: los de ley (NXHE.feriadosLey) + cambios de Gerencia en rrhh/horasExtrasGer/feriados ({ 'AAAA-MM-DD': 'nombre' | false }).
+//  · Horario: el de la ficha de GERENCIA, guardado aparte en rrhh/horasExtrasGer/horarios/<raíz>/<id> (la ficha de RRHH no se toca). Sin él se usa
+//    el general del Excel (L–V 7:30–4:30 · Sáb 7:30–11:30) y se avisa.
 (function(){
   var MESES = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+  var DIAS = ['domingo','lunes','martes','miércoles','jueves','viernes','sábado'];
   var REC = [['h25','25%'],['h50','50%'],['h75','75%'],['h100','100%']];
-  var st = { indice: {}, versiones: {}, ok: false, err: '', previa: null, escuchando: false };
+  var HOR_GEN = { lv: { entra: '07:30', sale: '16:30' }, sab: { entra: '07:30', sale: '11:30' } };
+  var RAICES = ['montasa', 'monhaco'], KB = 'nx_heg_borrador';
+  var st = { indice: {}, versiones: {}, detalle: {}, feriados: {}, horarios: {}, emp: { montasa: {}, monhaco: {} }, ok: false, err: '', previa: null, escuchando: false, ed: null, verFer: false, guardando: false };
   function norm(t){ return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
   function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function r2(n){ return Math.round((parseFloat(n) || 0) * 100) / 100; }
@@ -18679,13 +18783,19 @@ async function _mantCompartirAviso(equipoId){
   function empNom(r){ return { montasa: 'MT RENTAL', monhaco: 'MONHACO', monhagro: 'MONHAGRO', seguridad: 'SEGURIDAD' }[r] || r; }
   function quien(){ var r = (window._nxAcceso || {}).registro || {}; return String((r.nombre || '') + ' ' + (r.apellido || '')).trim() || 'Gerencia'; }
   function db(){ return window._fbDB; }
+  function vivo(x){ return !!x && !x.eliminado && !!x.filas; }   // reporte vigente (no eliminado)
   function escuchar(){
     if(st.escuchando) return; if(!db() || !db().ref){ setTimeout(escuchar, 1500); return; }
     st.escuchando = true;
     db().ref('rrhh/horasExtrasGer/indice').on('value', function(sn){ st.indice = sn.val() || {}; st.ok = true; st.err = ''; pintar(); },
       function(er){ st.ok = true; st.err = (er && er.code) || 'sin permiso'; pintar(); });
     db().ref('rrhh/horasExtrasGer/versiones').on('value', function(sn){ st.versiones = sn.val() || {}; pintar(); }, function(){});
+    db().ref('rrhh/horasExtrasGer/detalle').on('value', function(sn){ st.detalle = sn.val() || {}; pintar(); }, function(){});
+    db().ref('rrhh/horasExtrasGer/horarios').on('value', function(sn){ st.horarios = sn.val() || {}; if(st.ed) pintar(); }, function(){});
+    db().ref('rrhh/horasExtrasGer/feriados').on('value', function(sn){ st.feriados = sn.val() || {}; if(st.ed) pintar(); else if(st.verFer) pintar(); }, function(){});
+    RAICES.forEach(function(r){ db().ref('rrhh/' + r + '/empleados').on('value', function(sn){ st.emp[r] = sn.val() || {}; if(st.ed) pintar(); }, function(){}); });
   }
+  // ── plan B: subir el Excel (igual que antes) ──
   function leer(buf, nombre){
     var wb = XLSX.read(buf, { type: 'array' }), hn = wb.SheetNames.find(function(n){ return norm(n) === 'RESUMEN'; });
     if(!hn) throw new Error('El archivo no tiene la hoja «RESUMEN».');
@@ -18713,12 +18823,13 @@ async function _mantCompartirAviso(equipoId){
   }
   function guardar(){
     var r = st.previa; if(!r) return; var per = (document.getElementById('heg-per2') || {}).value || r.per, ya = st.indice[per];
-    if(ya && !confirm('Ya hay un reporte para ' + tit(per).toLowerCase() + ' (subido el ' + cuando(ya.ts) + ').\n\nEste pasa a ser el vigente (el anterior queda guardado en el historial) y a Elia le sale un aviso en Nexo RRHH para volver a jalar las horas.\n\n¿Seguir?')) return;
+    if(vivo(ya) && !confirm('Ya hay un reporte para ' + tit(per).toLowerCase() + ' (guardado el ' + cuando(ya.ts) + ').\n\nEste pasa a ser el vigente (el anterior queda guardado en el historial) y a Elia le sale un aviso en Nexo RRHH para volver a jalar las horas.\n\n¿Seguir?')) return;
     var ts = Date.now(), up = {}, did = per + '_' + ts;
     var meta = { periodo: per, filas: r.filas, original: r.nombre, tam: r.buf.byteLength, ts: ts, v: ts, por: quien(), datoId: did };
     up['rrhh/horasExtrasGer/datos/' + did] = { data: b64(r.buf) };
     up['rrhh/horasExtrasGer/indice/' + per] = meta;
     up['rrhh/horasExtrasGer/versiones/' + per + '/' + ts] = meta;
+    up['rrhh/horasExtrasGer/detalle/' + per] = null;   // (2026-11-30) un Excel subido reemplaza al hecho en NEXO: ya no se edita aquí
     var b = document.getElementById('heg-guardar'); if(b){ b.disabled = true; b.textContent = 'Guardando…'; }
     db().ref().update(up).then(function(){ st.previa = null; pintar(); avisar('⏱ Reporte guardado: ' + tit(per).toLowerCase() + ' ✓ Nexo RRHH ya lo puede jalar.'); })
       .catch(function(er){ if(b){ b.disabled = false; b.textContent = '💾 Guardar para Nexo RRHH'; } avisar('No se guardó: ' + er.message + (/permission/i.test(er.message) ? ' (faltan publicar las reglas v7)' : ''), true); });
@@ -18737,13 +18848,205 @@ async function _mantCompartirAviso(equipoId){
       + orden.map(function(f){ return '<tr><td style="' + td + ';color:var(--text2);font-size:12px">' + empNom(f.raiz) + '</td><td style="' + td + ';font-weight:600">' + esc(f.nombre) + '</td>' + REC.map(function(x){ return '<td style="' + td + ';text-align:center">' + (parseFloat(f[x[0]]) ? f[x[0]] : '') + '</td>'; }).join('') + '<td style="' + td + ';text-align:center;font-weight:700">' + totH(f) + '</td></tr>'; }).join('')
       + '<tr style="font-weight:800"><td style="' + td + '" colspan="2">Total · ' + orden.length + ' personas</td>' + REC.map(function(x){ return '<td style="' + td + ';text-align:center">' + r2(tot[x[0]]) + '</td>'; }).join('') + '<td style="' + td + ';text-align:center">' + totH(tot) + '</td></tr></table></div>';
   }
+  // ══ REPORTE HECHO EN NEXO ══
+  function feriados(per){ var y = +String(per || '').slice(0, 4) || new Date().getFullYear(); return NXHE.feriadosEfectivos([y - 1, y, y + 1], st.feriados); }
+  function diasPer(per){ var a = String(per).split('-'), y = +a[0], m = +a[1], q = a[2], ult = new Date(y, m, 0).getDate(), out = [];
+    for(var d = (q === '2' ? 16 : 1); d <= (q === '2' ? ult : 15); d++) out.push(y + '-' + String(m).padStart(2, '0') + '-' + String(d).padStart(2, '0')); return out; }
+  function deptoHE(d){ d = norm(d); return !d || /MANTENIMIENTO|LOGISTICA|TALLER|FLOTA/.test(d); }   // los mismos de Personal en Gerencia
+  function elegibles(){ var out = [];
+    RAICES.forEach(function(r){ var E = st.emp[r] || {}; Object.keys(E).forEach(function(id){ var e = E[id]; if(!e || e.activo === false || !e.nombreCompleto || !deptoHE(e.departamento)) return;
+      out.push({ key: r + '|' + id, raiz: r, empId: id, nombre: e.nombreCompleto, depto: e.departamento || '', cargo: e.cargo || '', horario: horarioDe(r, id) }); }); });
+    return out.sort(function(a, b){ return a.raiz.localeCompare(b.raiz) || a.nombre.localeCompare(b.nombre, 'es'); }); }
+  function horDe(p){ return p.horario || HOR_GEN; }
+  function horarioDe(r, id){ var h = (st.horarios[r] || {})[id]; return h && h.lv ? h : null; }
+  function calc(p, per){ return NXHE.persona(p.registros || [], horDe(p), feriados(per)); }
+  function guardarBorrador(){ try{ if(st.ed) localStorage.setItem(KB, JSON.stringify(st.ed)); else localStorage.removeItem(KB); }catch(e){} }
+  function leerBorrador(){ try{ return JSON.parse(localStorage.getItem(KB) || 'null'); }catch(e){ return null; } }
+  function abrir(per, desdeGuardado){
+    var b = leerBorrador();
+    if(b && b.per === per && b.personas && Object.keys(b.personas).length && confirm('Tienes un reporte SIN GUARDAR de ' + tit(per).toLowerCase() + ' en este equipo.\n\n¿Seguir con él? (Cancelar = empezar desde lo guardado)')){ st.ed = b; Object.keys(b.personas).forEach(function(k){ completar(b.personas[k], per); }); pintar(); window.scrollTo(0, 0); return; }
+    var det = st.detalle[per], ya = st.indice[per];
+    st.ed = { per: per, base: vivo(ya) ? (ya.v || ya.ts || 0) : 0, personas: {} };
+    if(desdeGuardado && det && det.personas){ st.ed.personas = JSON.parse(JSON.stringify(det.personas));   // lo guardado entra minimizado y con todos los días
+      Object.keys(st.ed.personas).forEach(function(k){ completar(st.ed.personas[k], per); st.ed.personas[k].listo = true; }); }
+    guardarBorrador(); pintar(); window.scrollTo(0, 0);
+  }
+  function persona(key){
+    var x = elegibles().find(function(e){ return e.key === key; }); if(!x || !st.ed || st.ed.personas[key]) return;
+    st.ed.personas[key] = completar({ raiz: x.raiz, empId: x.empId, nombre: x.nombre, depto: x.depto, cargo: x.cargo, horario: x.horario, registros: [] }, st.ed.per);   // todos los días de la quincena
+    guardarBorrador(); pintar();
+    setTimeout(function(){ var c = document.querySelector('[data-hep="' + key + '"]'); if(c) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); var e = c && c.querySelector('[data-he="e"]'); if(e) e.focus(); }, 50);
+  }
+  function nombreArchivo(per){ return 'Horas extras trabajadas ' + tit(per).toLowerCase() + '.xlsx'; }
+  function horaTxt(h){ return (window._heHoraTxt || function(x){ return x; })(h); }
+  // Excel con el mismo formato de siempre: RESUMEN (lo lee Nexo RRHH) + una hoja por empresa con el detalle por día
+  function excel(per, ps, filas){
+    var wb = XLSX.utils.book_new(), fer = feriados(per), tot = { h25: 0, h50: 0, h75: 0, h100: 0 };
+    var R = [['REPORTE DE HORAS EXTRAS'], ['Horas extras trabajadas ' + tit(per).toLowerCase() + ' · hecho en NEXO Gerencia por ' + quien() + ' el ' + cuando(Date.now())], [], ['EMPRESA', 'NOMBRE', '25%', '50%', '75%', '100%', 'TOTAL HRS.']];
+    filas.forEach(function(f){ R.push([empNom(f.raiz), f.nombre, f.h25, f.h50, f.h75, f.h100, totH(f)]); REC.forEach(function(x){ tot[x[0]] += f[x[0]]; }); });
+    R.push(['TOTAL', filas.length + ' personas', r2(tot.h25), r2(tot.h50), r2(tot.h75), r2(tot.h100), totH(tot)]);
+    R.push([], ['25 % 5:00 am–7:00 pm · 50 % 7:01–10:00 pm · 75 % 10:01 pm–4:59 am · 100 % domingo y feriados. Fuera del horario de la ficha. Redondeo por día y por porcentaje al 0.5 más cercano.']);
+    var sh = XLSX.utils.aoa_to_sheet(R); sh['!cols'] = [{ wch: 12 }, { wch: 36 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 8 }, { wch: 11 }]; XLSX.utils.book_append_sheet(wb, sh, 'RESUMEN');
+    RAICES.forEach(function(r){
+      var L = Object.keys(ps).map(function(k){ return ps[k]; }).filter(function(p){ return p.raiz === r; }).sort(function(a, b){ return a.nombre.localeCompare(b.nombre, 'es'); }); if(!L.length) return;
+      var A = [['REPORTE DE ASISTENCIA Y HORAS EXTRAS · ' + empNom(r)], ['Horas extras trabajadas ' + tit(per).toLowerCase()], []];
+      L.forEach(function(p){ var c = calc(p, per), vistos = {};
+        A.push(['NOMBRE', p.nombre, 'DEPARTAMENTO', p.depto, 'POSICIÓN', p.cargo, 'HORARIO', (window._heHorarioTxt || function(){ return ''; })(horDe(p)) + (p.horario ? '' : ' (general: sin horario en la ficha)')]);
+        A.push(['FECHA', 'DÍA', 'HORA DE ENTRADA', 'HORA DE SALIDA', '25%', '50%', '75%', '100%', 'TOTAL HRS.', 'DESCRIPCIÓN']);
+        p.registros.filter(function(g){ return NXHE.hora(g.entra) && NXHE.hora(g.sale); }).sort(function(a, b){ return (a.fecha + a.entra).localeCompare(b.fecha + b.entra); }).forEach(function(g){ var d = c.porDia[g.fecha] || {}, pri = !vistos[g.fecha]; vistos[g.fecha] = 1;
+          var f2 = g.fecha.split('-'), e1 = NXHE.hora(g.entra), s1 = NXHE.hora(g.sale); A.push([f2[2] + '/' + f2[1] + '/' + f2[0], DIAS[NXHE.diaSemana(g.fecha)] + (fer[g.fecha] ? ' (feriado: ' + fer[g.fecha] + ')' : ''), horaTxt(e1), horaTxt(s1) + (NXHE.min(s1) < NXHE.min(e1) ? ' (día siguiente)' : ''),
+            pri ? d.h25 : '', pri ? d.h50 : '', pri ? d.h75 : '', pri ? d.h100 : '', pri ? d.total : '', g.desc || '']); });
+        A.push(['', 'SUBTOTAL', '', '', c.total.h25, c.total.h50, c.total.h75, c.total.h100, c.total.total, '']); A.push([]); });
+      var s2 = XLSX.utils.aoa_to_sheet(A); s2['!cols'] = [{ wch: 12 }, { wch: 26 }, { wch: 15 }, { wch: 22 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 7 }, { wch: 10 }, { wch: 40 }];
+      XLSX.utils.book_append_sheet(wb, s2, empNom(r));
+    });
+    var F = [['FERIADOS QUE USÓ EL CÁLCULO (' + tit(per) + ')'], ['FECHA', 'FERIADO']]; diasPer(per).forEach(function(d){ if(fer[d]) F.push([d.split('-').reverse().join('/'), fer[d]]); }); if(F.length === 2) F.push(['', 'Ninguno en esta quincena']);
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(F), 'FERIADOS');
+    return XLSX.write(wb, { type: 'array', bookType: 'xlsx' });
+  }
+  function guardarNexo(){
+    var ed = st.ed; if(!ed || st.guardando) return;
+    if(typeof XLSX === 'undefined'){ avisar('No hay conexión para armar el Excel del reporte. Revisa la señal y vuelve a intentar.', true); return; }
+    var ps = {}, keys = Object.keys(ed.personas), errores = [], filas = [], ceros = [];
+    // a la base van solo los días con algo escrito (horas ya acomodadas a 24 h)
+    keys.forEach(function(k){ var p = ed.personas[k]; ps[k] = Object.assign({}, p, { registros: usados(p).map(function(g){ return { fecha: g.fecha, entra: NXHE.hora(g.entra) || String(g.entra || ''), sale: NXHE.hora(g.sale) || String(g.sale || ''), desc: String(g.desc || '') }; }) }); delete ps[k].listo; });
+    if(!keys.length){ alert('Agrega al menos una persona al reporte.'); return; }
+    var dias = diasPer(ed.per);
+    keys.forEach(function(k){ var p = ps[k]; (p.registros || []).forEach(function(g, i){ if(dias.indexOf(g.fecha) < 0) errores.push(p.nombre + ': el día ' + g.fecha + ' no es de esta quincena'); });
+      var c = calc(p, ed.per); c.errores.forEach(function(e){ var g = p.registros[e.i] || {}; errores.push(p.nombre + (g.fecha ? ' (' + g.fecha.split('-').reverse().join('/') + ')' : '') + ': ' + e.error); });
+      if(c.total.total > 0) filas.push({ raiz: p.raiz, empId: p.empId, nombre: p.nombre, h25: c.total.h25, h50: c.total.h50, h75: c.total.h75, h100: c.total.h100 }); else ceros.push(p.nombre); });
+    if(errores.length){ alert('Corrige antes de guardar:\n• ' + errores.join('\n• ')); return; }
+    if(!filas.length){ alert('Nadie tiene horas extras en este reporte (todo cae dentro del horario). No hay nada que mandar a Nexo RRHH.'); return; }
+    var ya = st.indice[ed.per];
+    if(vivo(ya) && (ya.v || ya.ts || 0) !== ed.base && !confirm('Ojo: mientras hacías este reporte, alguien guardó otro de ' + tit(ed.per).toLowerCase() + ' (el ' + cuando(ya.ts) + (ya.por ? ' por ' + ya.por : '') + ').\n\nSi sigues, el tuyo lo reemplaza (el otro queda en el historial). ¿Seguir?')) return;
+    if(vivo(ya) && !confirm('Se reemplaza el reporte de ' + tit(ed.per).toLowerCase() + ' que ya estaba guardado (queda en el historial).\nA Elia le sale el aviso en Nexo RRHH para volver a jalar las horas.\n\n¿Guardar?')) return;
+    if(!vivo(ya) && !confirm('¿Guardar el reporte de horas extras trabajadas ' + tit(ed.per).toLowerCase() + '?\n\n' + filas.length + ' persona(s) con horas extras' + (ceros.length ? ' · ' + ceros.length + ' sin horas (no van)' : '') + '.\nNexo RRHH lo jala en la planilla que las paga.')) return;
+    var buf; try{ buf = excel(ed.per, ps, filas); }catch(er){ avisar('No se pudo armar el Excel: ' + er.message, true); return; }
+    var ts = Date.now(), did = ed.per + '_' + ts, up = {};
+    var meta = { periodo: ed.per, filas: filas, original: nombreArchivo(ed.per), tam: buf.byteLength, ts: ts, v: ts, por: quien(), datoId: did, origen: 'nexo' };
+    up['rrhh/horasExtrasGer/datos/' + did] = { data: b64(buf) };
+    up['rrhh/horasExtrasGer/indice/' + ed.per] = meta;
+    up['rrhh/horasExtrasGer/versiones/' + ed.per + '/' + ts] = Object.assign({}, meta, { personas: ps });
+    up['rrhh/horasExtrasGer/detalle/' + ed.per] = { periodo: ed.per, personas: ps, ts: ts, v: ts, por: quien() };
+    st.guardando = true; pintar();
+    db().ref().update(up).then(function(){ st.guardando = false; st.ed = null; guardarBorrador(); pintar(); avisar('⏱ Reporte guardado: ' + tit(meta.periodo).toLowerCase() + ' ✓ Nexo RRHH ya lo puede jalar.'); })
+      .catch(function(er){ st.guardando = false; pintar(); avisar('No se guardó (sigue en este equipo, vuelve a intentar): ' + er.message, true); });
+  }
+  function eliminar(per){
+    var x = st.indice[per]; if(!vivo(x)) return;
+    if(!confirm('¿Eliminar el reporte de horas extras trabajadas ' + tit(per).toLowerCase() + '?\n\n• Nexo RRHH ya no lo jala.\n• Si Elia ya lo cargó en una planilla abierta, le sale un aviso para quitar esas horas (las planillas cerradas no cambian).\n• Queda en el historial.')) return;
+    var hacer = function(){ var ts = Date.now(), up = {};
+      up['rrhh/horasExtrasGer/indice/' + per] = { periodo: per, eliminado: true, ts: ts, v: ts, por: quien(), antes: { ts: x.ts, por: x.por || '', datoId: x.datoId || '' } };
+      up['rrhh/horasExtrasGer/versiones/' + per + '/' + ts] = { periodo: per, eliminado: true, ts: ts, por: quien() };
+      up['rrhh/horasExtrasGer/detalle/' + per] = null;
+      db().ref().update(up).then(function(){ avisar('🗑 Reporte de ' + tit(per).toLowerCase() + ' eliminado'); }).catch(function(er){ avisar('No se eliminó: ' + er.message, true); }); };
+    if(typeof solicitarPINAccion === 'function') solicitarPINAccion(hacer, '🗑 Eliminar reporte de horas extras', 'Ingresa tu PIN para eliminar el reporte'); else hacer();
+  }
+  function guardarFeriado(fecha, valor){ if(!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) return; db().ref('rrhh/horasExtrasGer/feriados/' + fecha).set(valor).catch(function(er){ avisar('No se guardó el feriado: ' + er.message, true); }); }
+  function cambiarHorario(key){
+    var p = st.ed && st.ed.personas[key]; if(!p) return;
+    var w = document.createElement('div'); w.id = 'heg-hor-ov';
+    w.style.cssText = 'position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    w.innerHTML = '<div style="background:var(--surface,#fff);border-radius:14px;max-width:420px;width:100%;padding:16px;color:var(--text)"><div style="font-weight:800;font-size:16px;margin-bottom:4px">🕒 Horario de ' + esc(p.nombre) + '</div>'
+      + '<div style="font-size:12.5px;color:var(--text2);margin-bottom:8px">Se guarda en su ficha de Gerencia (' + empNom(p.raiz) + ') y se usa en este reporte.</div><div class="heg-hor">' + window._heHorarioHTML(p.raiz, { id: p.empId }) + '</div>'
+      + '<div style="display:flex;gap:8px;justify-content:flex-end;margin-top:10px"><button type="button" data-x style="padding:9px 14px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);cursor:pointer">Cancelar</button><button type="button" data-ok style="padding:9px 14px;border-radius:8px;border:none;background:var(--accent);color:#fff;font-weight:700;cursor:pointer">💾 Guardar horario</button></div></div>';
+    w.querySelectorAll('input').forEach(function(i){ i.style.cssText = 'width:100%;box-sizing:border-box;padding:8px;border:1px solid var(--border2);border-radius:8px;font-size:14px'; });
+    w.querySelector('[data-x]').onclick = function(){ w.remove(); };
+    w.querySelector('[data-ok]').onclick = function(){ var h = window._heHorarioLeer(w); if(h === false) return; if(h === undefined){ alert('Escribe al menos el horario de lunes a viernes.'); return; }
+      window._heHorarioGuardar(p.raiz, p.empId, h).then(function(){ p.horario = h; guardarBorrador(); w.remove(); pintar(); avisar('Horario guardado en la ficha ✓'); }).catch(function(er){ avisar('No se guardó: ' + er.message, true); }); };
+    document.body.appendChild(w);
+  }
+  // (2026-11-30, Miguel) cada persona trae TODOS los días de la quincena (los vacíos no cuentan); al terminar, «💾 Guardar persona» la
+  // minimiza en una línea con sus totales para pasar a la siguiente sin que estorbe.
+  function completar(p, per){
+    var dias = diasPer(per), ya = {}; p.registros = (p.registros || []).filter(function(g){ return g && dias.indexOf(g.fecha) >= 0; });
+    p.registros.forEach(function(g){ ya[g.fecha] = 1; });
+    dias.forEach(function(d){ if(!ya[d]) p.registros.push({ fecha: d, entra: '', sale: '', desc: '' }); });
+    p.registros.sort(function(a, b){ return a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0; });
+    return p;
+  }
+  function usados(p){ return (p.registros || []).filter(function(g){ return String(g.entra || '').trim() || String(g.sale || '').trim() || String(g.desc || '').trim(); }); }
+  function pintarEditor(){
+    var ed = st.ed, per = ed.per, fer = feriados(per), dias = diasPer(per);
+    var card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px';
+    var btn = 'padding:10px 16px;border-radius:9px;border:none;background:var(--accent);color:#fff;font-weight:700;font-size:14px;cursor:pointer';
+    var btn2 = 'padding:7px 11px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-weight:600;font-size:12.5px;cursor:pointer';
+    var inp = 'padding:7px 8px;border:1px solid var(--border2);border-radius:7px;font-size:14px;background:var(--surface);color:var(--text);box-sizing:border-box';
+    var ferQ = dias.filter(function(d){ return fer[d]; });
+    var h = '<div style="font-size:22px;font-weight:600;margin-bottom:2px">⏱ Reporte de horas extras</div><div style="font-size:14px;font-weight:700;color:var(--accent);margin-bottom:6px">Trabajadas ' + esc(tit(per).toLowerCase()) + '</div>'
+      + '<div style="font-size:12.5px;color:var(--text2);margin-bottom:12px">Por cada día que trabajó extra: hora de entrada y de salida <b>en 24 h (17:30 o 1730) o con am/pm (5:30 pm)</b>; los días vacíos no cuentan. NEXO cuenta como extra lo que queda fuera del horario de su ficha: 25 % de 5:00 am a 7:00 pm · 50 % de 7:01 a 10:00 pm · 75 % de 10:01 pm a 4:59 am · 100 % domingo y feriados. Si sale después de las 12:00 am, pon la hora tal cual (pasa al día siguiente). Redondeo por día y por porcentaje al 0.5 más cercano.'
+      + (ferQ.length ? ' <b>Feriados en esta quincena:</b> ' + ferQ.map(function(d){ return d.split('-')[2] + '/' + d.split('-')[1] + ' ' + esc(fer[d]); }).join(', ') + '.' : '') + ' Lo escrito se guarda en este equipo mientras no guardes el reporte.</div>';
+    var ks = Object.keys(ed.personas).sort(function(a, b){ return ed.personas[a].raiz.localeCompare(ed.personas[b].raiz) || ed.personas[a].nombre.localeCompare(ed.personas[b].nombre, 'es'); });
+    var totales = { h25: 0, h50: 0, h75: 0, h100: 0, total: 0 };
+    ks.forEach(function(k){ var p = ed.personas[k], c = calc(p, per), malos = {}; c.errores.forEach(function(e){ malos[e.i] = e.error; });
+      REC.concat([['total']]).forEach(function(x){ totales[x[0]] += c.total[x[0]] || 0; });
+      var nDias = Object.keys(c.porDia).length, tot = '25% <b>' + c.total.h25 + '</b> · 50% <b>' + c.total.h50 + '</b> · 75% <b>' + c.total.h75 + '</b> · 100% <b>' + c.total.h100 + '</b>';
+      var cab = '<div style="font-weight:800;font-size:15px">' + esc(p.nombre) + '</div><div style="font-size:12px;color:var(--text2)">' + empNom(p.raiz) + (p.cargo ? ' · ' + esc(p.cargo) : '') + (p.depto ? ' · ' + esc(p.depto) : '') + '</div>';
+      if(p.listo && !c.errores.length){   // minimizada
+        h += '<div style="' + card + ';padding:10px 14px" data-hep="' + esc(k) + '"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div>' + cab + '<div style="font-size:12px;color:#05603a;margin-top:2px">✓ Guardada · ' + nDias + ' día' + (nDias === 1 ? '' : 's') + ' con horas extra</div></div>'
+          + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><div style="text-align:right"><div style="font-size:12px;color:var(--text2)">' + tot + '</div><div style="font-size:15px;font-weight:800">' + c.total.total + ' h extra</div></div><button type="button" data-he="abrir" data-k="' + esc(k) + '" style="' + btn2 + '">✏️ Abrir</button></div></div></div>';
+        return; }
+      var porFecha = {}; p.registros.forEach(function(g){ porFecha[g.fecha] = (porFecha[g.fecha] || 0) + 1; });
+      h += '<div style="' + card + ';border:2px solid var(--accent)" data-hep="' + esc(k) + '"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:flex-start"><div>' + cab
+        + '<div style="font-size:12px;margin-top:3px;' + (p.horario ? 'color:var(--text2)' : 'color:#b45309;font-weight:600') + '">🕒 ' + (p.horario ? esc(window._heHorarioTxt(p.horario)) : '⚠️ Sin horario en la ficha: se usa el general (' + esc(window._heHorarioTxt(HOR_GEN)) + ')') + ' <a href="#" data-he="hor" data-k="' + esc(k) + '" style="color:var(--accent);font-weight:700">' + (p.horario ? 'cambiar' : 'ponerlo') + '</a></div></div>'
+        + '<div style="text-align:right"><div style="font-size:12px;color:var(--text2)">' + tot + '</div><div style="font-size:15px;font-weight:800">' + c.total.total + ' h extra</div></div></div>'
+        + '<div style="overflow:auto;margin-top:8px"><table style="border-collapse:collapse;width:100%;min-width:620px"><tr style="font-size:11.5px;color:var(--text2);text-align:left"><th style="padding:4px">Día</th><th style="padding:4px">Entrada</th><th style="padding:4px">Salida</th><th style="padding:4px">Descripción</th><th style="padding:4px;text-align:center">25%</th><th style="padding:4px;text-align:center">50%</th><th style="padding:4px;text-align:center">75%</th><th style="padding:4px;text-align:center">100%</th></tr>';
+      var vistos = {};
+      p.registros.forEach(function(g, i){ var d = c.porDia[g.fecha], pri = !vistos[g.fecha], dw = NXHE.diaSemana(g.fecha), es100 = dw === 0 || fer[g.fecha]; vistos[g.fecha] = 1;
+        var ce = NXHE.hora(g.entra), cs = NXHE.hora(g.sale), cruza = ce && cs && NXHE.min(cs) < NXHE.min(ce);
+        h += '<tr style="border-top:1px solid var(--border);' + (es100 ? 'background:rgba(232,162,59,.08)' : '') + '"><td style="padding:4px 6px;white-space:nowrap;font-size:13px;font-weight:600">' + DIAS[dw].slice(0, 3) + ' ' + g.fecha.split('-')[2] + '/' + g.fecha.split('-')[1]
+            + (dw === 0 ? '<div style="font-size:10.5px;color:#b45309;font-weight:700">domingo · 100%</div>' : fer[g.fecha] ? '<div style="font-size:10.5px;color:#b45309;font-weight:700">feriado · 100%</div>' : '') + '</td>'
+          + '<td style="padding:4px"><input type="text" inputmode="numeric" autocomplete="off" placeholder="hh:mm" data-he="e" data-k="' + esc(k) + '" data-i="' + i + '" value="' + esc(g.entra) + '" style="' + inp + ';width:96px"></td>'
+          + '<td style="padding:4px"><input type="text" inputmode="numeric" autocomplete="off" placeholder="hh:mm" data-he="s" data-k="' + esc(k) + '" data-i="' + i + '" value="' + esc(g.sale) + '" style="' + inp + ';width:96px">' + (cruza ? '<div style="font-size:10.5px;color:var(--text2)">día siguiente</div>' : '') + '</td>'
+          + '<td style="padding:4px"><input data-he="d" data-k="' + esc(k) + '" data-i="' + i + '" value="' + esc(g.desc || '') + '" placeholder="Ej: pintura de E-10" style="' + inp + ';width:100%;min-width:150px"></td>'
+          + (malos[i] ? '<td colspan="4" style="padding:4px;font-size:12px;color:#b42318">⚠️ ' + esc(malos[i]) + '</td>'
+            : REC.map(function(x){ return '<td style="padding:4px;text-align:center;font-weight:700;' + (pri && d && d[x[0]] ? '' : 'color:var(--text3,#bbb)') + '">' + (pri && d ? (d[x[0]] || '·') : (porFecha[g.fecha] > 1 ? '↑' : '·')) + '</td>'; }).join(''))
+          + '</tr>'; });
+      h += '</table></div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center"><button type="button" data-he="listo" data-k="' + esc(k) + '" style="' + btn + '">💾 Guardar persona</button><button type="button" data-he="quitar" data-k="' + esc(k) + '" style="' + btn2 + ';color:#b42318">Quitar a esta persona</button>'
+        + (c.errores.length ? '<span style="font-size:12px;color:#b42318">Corrige lo marcado con ⚠️ para poder guardarla.</span>' : '') + '</div></div>'; });
+    var libres = elegibles().filter(function(x){ return !ed.personas[x.key]; });
+    h += '<div style="' + card + '" id="heg-add-c"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">' + (ks.length ? 'Siguiente persona:' : 'Agregar persona:') + '</span><select id="heg-add" style="' + inp + ';min-width:240px;max-width:100%"><option value="">— Elegir —</option>'
+      + RAICES.map(function(r){ var L = libres.filter(function(x){ return x.raiz === r; }); return L.length ? '<optgroup label="' + empNom(r) + '">' + L.map(function(x){ return '<option value="' + esc(x.key) + '">' + esc(x.nombre) + (x.horario ? '' : ' · sin horario') + '</option>'; }).join('') + '</optgroup>' : ''; }).join('')
+      + '</select></div>' + (libres.length ? '' : '<div style="font-size:12px;color:var(--text2);margin-top:4px">Ya están todas las personas de Mantenimiento y Logística.</div>') + '</div>';
+    h += '<div style="' + card + ';border:2px solid var(--accent)"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><b>' + ks.length + ' persona(s)</b> · 25% <b>' + r2(totales.h25) + '</b> · 50% <b>' + r2(totales.h50) + '</b> · 75% <b>' + r2(totales.h75) + '</b> · 100% <b>' + r2(totales.h100) + '</b> · <b>' + r2(totales.total) + ' h extra</b></div>'
+      + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-he="guardar" style="' + btn + '"' + (st.guardando ? ' disabled' : '') + '>' + (st.guardando ? 'Guardando…' : '💾 Guardar reporte para Nexo RRHH') + '</button><button type="button" data-he="cerrar" style="' + btn2 + ';padding:10px 14px">Cerrar</button></div></div></div>';
+    return h;
+  }
+  function pintarFeriados(){
+    var y = new Date().getFullYear(), fer = NXHE.feriadosEfectivos([y, y + 1], st.feriados), ley = {}; [y, y + 1].forEach(function(a){ Object.assign(ley, NXHE.feriadosLey(a)); });
+    var quitados = Object.keys(st.feriados).filter(function(f){ return st.feriados[f] === false && ley[f]; });
+    var card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px';
+    var btn2 = 'padding:6px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-weight:600;font-size:12.5px;cursor:pointer';
+    return '<div style="' + card + '"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>📅 Feriados (100 %) ' + y + ' y ' + (y + 1) + '</b><button type="button" data-he="fer-cerrar" style="' + btn2 + '">Cerrar</button></div>'
+      + '<div style="font-size:12px;color:var(--text2);margin:4px 0 8px">Vienen los de ley (Año Nuevo, Semana Santa, 14 de abril, 1 de mayo, 15 de septiembre y Navidad). La Semana Morazánica (3, 12 y 21 de octubre) la fija el Gobierno cada año: agrégala aquí cuando salgan las fechas.</div>'
+      + Object.keys(fer).sort().map(function(f){ return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--border);padding:5px 0;font-size:13px"><span>' + DIAS[NXHE.diaSemana(f)] + ' ' + f.split('-').reverse().join('/') + ' · <b>' + esc(fer[f]) + '</b>' + (ley[f] ? '' : ' <span style="font-size:11px;color:var(--text2)">(agregado)</span>') + '</span><button type="button" data-he="fer-quitar" data-f="' + f + '" style="' + btn2 + '">Quitar</button></div>'; }).join('')
+      + (quitados.length ? '<div style="font-size:12px;color:var(--text2);margin-top:6px">Quitados: ' + quitados.map(function(f){ return f.split('-').reverse().join('/') + ' ' + esc(ley[f]) + ' <a href="#" data-he="fer-volver" data-f="' + f + '" style="color:var(--accent)">devolver</a>'; }).join(' · ') + '</div>' : '')
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px"><input type="date" id="heg-fer-f" style="padding:7px;border:1px solid var(--border2);border-radius:7px"><input id="heg-fer-n" placeholder="Nombre (ej. Feriado Morazánico)" style="padding:7px;border:1px solid var(--border2);border-radius:7px;min-width:200px"><button type="button" data-he="fer-agregar" style="' + btn2 + '">➕ Agregar feriado</button></div></div>';
+  }
+  // deja el nodo «a» (en pantalla) igual al nodo nuevo «b» cambiando solo lo distinto; las casillas y botones que siguen siendo los mismos no se reemplazan
+  function igualar(a, b){
+    if(a.nodeType !== b.nodeType || a.nodeName !== b.nodeName){ a.parentNode.replaceChild(b, a); return; }
+    if(a.nodeType !== 1){ if(a.nodeValue !== b.nodeValue) a.nodeValue = b.nodeValue; return; }
+    var i, n;
+    for(i = a.attributes.length - 1; i >= 0; i--){ n = a.attributes[i].name; if(!b.hasAttribute(n)) a.removeAttribute(n); }
+    for(i = 0; i < b.attributes.length; i++){ n = b.attributes[i]; if(a.getAttribute(n.name) !== n.value) a.setAttribute(n.name, n.value); }
+    if(a.nodeName === 'INPUT' || a.nodeName === 'TEXTAREA'){ if(a !== document.activeElement && a.value !== b.value) a.value = b.value; return; }
+    if(a.nodeName === 'SELECT'){ if(a.innerHTML !== b.innerHTML) a.innerHTML = b.innerHTML; if(a.value !== b.value) a.value = b.value; return; }
+    hijos(a, b);
+  }
+  function hijos(a, b){ var ac = a.childNodes, bc = [].slice.call(b.childNodes), i; for(i = 0; i < bc.length; i++){ if(i < ac.length) igualar(ac[i], bc[i]); else a.appendChild(bc[i]); } while(ac.length > bc.length) a.removeChild(ac[bc.length]); }
   function pintar(){
     var c = document.getElementById('heg-c'); if(!c) return; escuchar();
+    if(st.ed){   // (2026-11-30) el editor se actualiza SIN rehacer las casillas ni los botones: no se pierde el cursor, el Tab ni el clic
+      if(c.getAttribute('data-vista') !== 'ed'){ c.innerHTML = pintarEditor(); c.setAttribute('data-vista', 'ed'); return; }
+      var t = document.createElement('div'); t.innerHTML = pintarEditor(); hijos(c, t); return; }
+    c.removeAttribute('data-vista');
     var card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px';
     var btn = 'padding:10px 16px;border-radius:9px;border:none;background:var(--accent);color:#fff;font-weight:700;font-size:14px;cursor:pointer';
     var btn2 = 'padding:8px 12px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-weight:600;font-size:13px;cursor:pointer';
-    var sel = function(id, v){ return '<select id="' + id + '" style="padding:9px 12px;border-radius:8px;border:1px solid var(--border2);font-size:14px;background:var(--surface);color:var(--text)">' + quincenas().map(function(p){ return '<option value="' + p + '"' + (p === v ? ' selected' : '') + '>' + tit(p) + (st.indice[p] ? ' · ya subido' : '') + '</option>'; }).join('') + '</select>'; };
-    var h = '<div style="font-size:22px;font-weight:600;margin-bottom:4px">⏱ Horas extras</div><div style="font-size:13px;color:var(--text2);margin-bottom:14px">Sube aquí cada quincena el Excel de horas extras (hoja RESUMEN). Elige la quincena en que se TRABAJARON las horas: se paga en la planilla de la quincena SIGUIENTE (1–15 se paga en la del 16 al fin de mes; 16–fin de mes, en la del 1–15 del mes siguiente). Nexo RRHH lo jala solo al hacer esa planilla de MT RENTAL y MONHACO; Elia no tiene que subir nada y lo puede ver y descargar allá.</div>';
+    var sel = function(id, v){ return '<select id="' + id + '" style="padding:9px 12px;border-radius:8px;border:1px solid var(--border2);font-size:14px;background:var(--surface);color:var(--text)">' + quincenas().map(function(p){ return '<option value="' + p + '"' + (p === v ? ' selected' : '') + '>' + tit(p) + (vivo(st.indice[p]) ? ' · ya hay reporte' : '') + '</option>'; }).join('') + '</select>'; };
+    var h = '<div style="font-size:22px;font-weight:600;margin-bottom:4px">⏱ Horas extras</div><div style="font-size:13px;color:var(--text2);margin-bottom:14px">Haz aquí el reporte de cada quincena (o súbelo en Excel como antes). Elige la quincena en que se TRABAJARON las horas: se paga en la planilla de la quincena SIGUIENTE (1–15 se paga en la del 16 al fin de mes; 16–fin de mes, en la del 1–15 del mes siguiente). Nexo RRHH lo jala solo al hacer esa planilla de MT RENTAL y MONHACO; Elia no tiene que subir nada y lo puede ver y descargar allá.</div>';
     if(st.err) h += '<div style="' + card + ';border-color:#e8a23b;background:#fff8ec;color:#7a4a00">⚠️ La base todavía no deja usar esta sección (' + esc(st.err) + '). Falta publicar las reglas v7 de Firebase.</div>';
     if(st.previa){ var r = st.previa;
       h += '<div style="' + card + ';border:2px solid var(--accent)"><div style="font-weight:700;font-size:16px;margin-bottom:4px">Revisa antes de guardar</div><div style="font-size:12.5px;color:var(--text2);margin-bottom:8px">Archivo: ' + esc(r.nombre) + '</div>'
@@ -18751,27 +19054,69 @@ async function _mantCompartirAviso(equipoId){
         + tabla(r.filas) + (r.otras.length ? '<div style="font-size:12px;color:var(--text2);margin-top:6px">Se ignoran (empresa no reconocida): ' + esc(r.otras.join(', ')) + '.</div>' : '')
         + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="heg-guardar" style="' + btn + '" data-heg="guardar">💾 Guardar para Nexo RRHH</button><button style="' + btn2 + '" data-heg="cancelar">Cancelar</button></div></div>';
     } else {
-      h += '<div style="' + card + '"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">Quincena trabajada:</span>' + sel('heg-per', quincenas()[1]) + '<button style="' + btn + '" data-heg="subir">📤 Subir reporte (Excel)</button></div></div>';
+      var bor = leerBorrador();
+      h += '<div style="' + card + '"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">Quincena trabajada:</span>' + sel('heg-per', quincenas()[1])
+        + '<button style="' + btn + '" data-he="nuevo">➕ Hacer el reporte en NEXO</button><button style="' + btn2 + '" data-heg="subir">📤 Subir reporte (Excel)</button><button style="' + btn2 + '" data-he="feriados">📅 Feriados</button></div>'
+        + (bor && bor.per && bor.personas && Object.keys(bor.personas).length ? '<div style="font-size:12.5px;color:#b45309;margin-top:8px">📝 Tienes un reporte sin guardar de ' + esc(tit(bor.per).toLowerCase()) + '. <a href="#" data-he="seguir" data-p="' + esc(bor.per) + '" style="color:var(--accent);font-weight:700">Seguir con él</a></div>' : '') + '</div>';
+      if(st.verFer) h += pintarFeriados();
     }
     var ks = Object.keys(st.indice).sort().reverse();
-    h += '<div style="font-size:15px;font-weight:700;margin:16px 0 8px">Reportes subidos</div>';
+    h += '<div style="font-size:15px;font-weight:700;margin:16px 0 8px">Reportes guardados</div>';
     if(!st.ok) h += '<div style="font-size:13px;color:var(--text2)">Cargando…</div>';
-    else if(!ks.length) h += '<div style="' + card + ';color:var(--text2);font-size:13px;text-align:center">Todavía no has subido ningún reporte.</div>';
-    h += ks.map(function(per){ var x = st.indice[per] || {}, fl = x.filas || [], tot = fl.reduce(function(s, f){ return s + totH(f); }, 0);
-      return '<details style="' + card + '"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span><b>' + tit(per) + '</b><br><span style="font-size:12px;color:var(--text2)">Subido el ' + cuando(x.ts) + (x.por ? ' por ' + esc(x.por) : '') + ' · ' + fl.length + ' personas · ' + r2(tot) + ' h</span></span>'
-        + '<button style="' + btn2 + '" data-heg="bajar" data-p="' + per + '">⬇ Descargar</button></summary><div style="margin-top:10px">' + tabla(fl) + '</div>'
-        + (function(){ var vs = Object.keys(st.versiones[per] || {}).map(function(k){ return st.versiones[per][k]; }).filter(function(o){ return o && o.ts !== x.ts; }).sort(function(a, b){ return b.ts - a.ts; });
-            return vs.length ? '<div style="margin-top:12px;font-size:13px;font-weight:700">Versiones anteriores (' + vs.length + ')</div>' + vs.map(function(o){ var t2 = (o.filas || []).reduce(function(s, f){ return s + totH(f); }, 0);
-              return '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding:6px 0;font-size:12.5px;color:var(--text2)"><span>Subido el ' + cuando(o.ts) + (o.por ? ' por ' + esc(o.por) : '') + ' · ' + (o.filas || []).length + ' personas · ' + r2(t2) + ' h' + (o.original ? ' · ' + esc(o.original) : '') + '</span><button style="' + btn2 + '" data-heg="bajar" data-p="' + per + '" data-d="' + esc(o.datoId || '') + '">⬇ Descargar</button></div>'; }).join('') : ''; })()
-        + '</div></details>'; }).join('');
+    else if(!ks.length) h += '<div style="' + card + ';color:var(--text2);font-size:13px;text-align:center">Todavía no hay ningún reporte.</div>';
+    h += ks.map(function(per){ var x = st.indice[per] || {}, fl = x.filas || [], tot = fl.reduce(function(s, f){ return s + totH(f); }, 0), det = st.detalle[per];
+      var vs = Object.keys(st.versiones[per] || {}).map(function(k){ return st.versiones[per][k]; }).filter(function(o){ return o && o.ts !== x.ts; }).sort(function(a, b){ return b.ts - a.ts; });
+      var hist = vs.length ? '<div style="margin-top:12px;font-size:13px;font-weight:700">Versiones anteriores (' + vs.length + ')</div>' + vs.map(function(o){ var t2 = (o.filas || []).reduce(function(s, f){ return s + totH(f); }, 0);
+        return '<div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center;border-top:1px solid var(--border);padding:6px 0;font-size:12.5px;color:var(--text2)"><span>' + (o.eliminado ? '🗑 Eliminado el ' + cuando(o.ts) + (o.por ? ' por ' + esc(o.por) : '') : 'Guardado el ' + cuando(o.ts) + (o.por ? ' por ' + esc(o.por) : '') + ' · ' + (o.filas || []).length + ' personas · ' + r2(t2) + ' h' + (o.origen === 'nexo' ? ' · hecho en NEXO' : (o.original ? ' · ' + esc(o.original) : ''))) + '</span>' + (o.datoId ? '<button style="' + btn2 + '" data-heg="bajar" data-p="' + per + '" data-d="' + esc(o.datoId || '') + '">⬇ Descargar</button>' : '') + '</div>'; }).join('') : '';
+      if(x.eliminado) return '<details style="' + card + ';opacity:.85"><summary style="cursor:pointer"><b>' + tit(per) + '</b><br><span style="font-size:12px;color:#b42318">🗑 Eliminado el ' + cuando(x.ts) + (x.por ? ' por ' + esc(x.por) : '') + ' · Nexo RRHH ya no lo jala</span></summary>' + hist + '</details>';
+      return '<details style="' + card + '"><summary style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><span><b>' + tit(per) + '</b><br><span style="font-size:12px;color:var(--text2)">Guardado el ' + cuando(x.ts) + (x.por ? ' por ' + esc(x.por) : '') + ' · ' + fl.length + ' personas · ' + r2(tot) + ' h · ' + (x.origen === 'nexo' ? 'hecho en NEXO' : 'Excel subido') + '</span></span>'
+        + '<span style="display:flex;gap:6px;flex-wrap:wrap"><button style="' + btn2 + '" data-heg="bajar" data-p="' + per + '">⬇ Descargar</button>' + (det && det.personas ? '<button style="' + btn2 + '" data-he="editar" data-p="' + per + '">✏️ Editar</button>' : '') + '<button style="' + btn2 + ';color:#b42318" data-he="eliminar" data-p="' + per + '">🗑 Eliminar</button></span></summary><div style="margin-top:10px">' + tabla(fl) + '</div>'
+        + hist + '</details>'; }).join('');
     c.innerHTML = h;
   }
+  // ── eventos ──
+  function regDe(el){ var k = el.getAttribute('data-k'), i = +el.getAttribute('data-i'), p = st.ed && st.ed.personas[k]; return p ? { p: p, g: p.registros[i], i: i } : null; }
   document.addEventListener('click', function(ev){ var b = ev.target.closest('[data-heg]'); if(!b) return; var a = b.getAttribute('data-heg');
     if(a === 'subir') return elegir();
     if(a === 'guardar') return guardar();
     if(a === 'cancelar'){ st.previa = null; pintar(); return; }
     if(a === 'bajar'){ ev.preventDefault(); ev.stopPropagation(); return descargar(b.getAttribute('data-p'), b.getAttribute('data-d')); } });
+  document.addEventListener('click', function(ev){ var b = ev.target.closest('[data-he]'); if(!b || !document.getElementById('heg-c') || !document.getElementById('heg-c').contains(b)) return; var a = b.getAttribute('data-he');
+    if(a === 'nuevo'){ var per = (document.getElementById('heg-per') || {}).value || quincenas()[1];
+      if(vivo(st.indice[per]) && st.detalle[per]){ if(!confirm('Ya hay un reporte de ' + tit(per).toLowerCase() + '. Se abre para editarlo.')) return; return abrir(per, true); }
+      if(vivo(st.indice[per]) && !confirm('Ya hay un reporte de ' + tit(per).toLowerCase() + ' (subido en Excel). Si haces uno en NEXO y lo guardas, lo reemplaza (el Excel queda en el historial). ¿Seguir?')) return;
+      return abrir(per, false); }
+    if(a === 'seguir'){ ev.preventDefault(); return abrir(b.getAttribute('data-p'), true); }
+    if(a === 'editar'){ ev.preventDefault(); ev.stopPropagation(); return abrir(b.getAttribute('data-p'), true); }
+    if(a === 'eliminar'){ ev.preventDefault(); ev.stopPropagation(); return eliminar(b.getAttribute('data-p')); }
+    if(a === 'feriados'){ st.verFer = !st.verFer; return pintar(); }
+    if(a === 'fer-cerrar'){ st.verFer = false; return pintar(); }
+    if(a === 'fer-quitar'){ var f = b.getAttribute('data-f'), ley = NXHE.feriadosLey(+f.slice(0, 4)); if(!confirm('¿Quitar el feriado del ' + f.split('-').reverse().join('/') + '? Ese día ya no se paga al 100 %.')) return; return guardarFeriado(f, ley[f] ? false : null); }
+    if(a === 'fer-volver'){ ev.preventDefault(); return guardarFeriado(b.getAttribute('data-f'), null); }
+    if(a === 'fer-agregar'){ var ff = (document.getElementById('heg-fer-f') || {}).value, nn = String((document.getElementById('heg-fer-n') || {}).value || '').trim(); if(!ff || !nn){ alert('Escribe la fecha y el nombre del feriado.'); return; } return guardarFeriado(ff, nn); }
+    if(!st.ed) return;
+    if(a === 'hor'){ ev.preventDefault(); return cambiarHorario(b.getAttribute('data-k')); }
+    if(a === 'listo'){ var k1 = b.getAttribute('data-k'), p1 = st.ed.personas[k1]; if(!p1) return; var c1 = calc(p1, st.ed.per);
+      if(c1.errores.length){ alert('Corrige antes de guardar a ' + p1.nombre + ':\n• ' + c1.errores.map(function(e){ var g = p1.registros[e.i] || {}; return (g.fecha ? g.fecha.split('-').reverse().join('/') + ': ' : '') + e.error; }).join('\n• ')); return; }
+      p1.listo = true; guardarBorrador(); pintar();
+      avisar('✓ Persona guardada · ' + c1.total.total + ' h extra');   // (corto: en el teléfono el aviso no cabe)
+      var sig = document.getElementById('heg-add-c'); if(sig) sig.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
+    if(a === 'abrir'){ var p2 = st.ed.personas[b.getAttribute('data-k')]; if(p2){ p2.listo = false; guardarBorrador(); pintar(); } return; }
+    if(a === 'quitar'){ var k = b.getAttribute('data-k'), pp = st.ed.personas[k]; if(pp && confirm('¿Quitar a ' + pp.nombre + ' de este reporte?')){ delete st.ed.personas[k]; guardarBorrador(); pintar(); } return; }
+    if(a === 'guardar') return guardarNexo();
+    if(a === 'cerrar'){ if(!confirm('¿Cerrar el reporte? Lo escrito sigue guardado en este equipo (lo puedes seguir después) pero NO va a Nexo RRHH hasta que lo guardes.')) return; st.ed = null; return pintar(); }
+  });
+  // escribir: se guarda en el borrador; al salir de la casilla se acomoda la hora (1730 → 17:30) y se recalcula
+  document.addEventListener('input', function(ev){ var el = ev.target; if(!st.ed || !el.getAttribute || !el.getAttribute('data-he')) return; var r = regDe(el); if(!r) return;
+    var a = el.getAttribute('data-he'); if(a === 'd') r.g.desc = el.value; if(a === 'e') r.g.entra = el.value; if(a === 's') r.g.sale = el.value; guardarBorrador(); });
+  document.addEventListener('change', function(ev){ var el = ev.target; if(!st.ed || !el.getAttribute) return;
+    if(el.id === 'heg-add'){ if(el.value) persona(el.value); return; }
+    var a = el.getAttribute('data-he'); if(!a) return; var r = regDe(el); if(!r) return;
+    if(a === 'e' || a === 's'){ var hh = NXHE.hora(el.value); var v = hh === null ? el.value : hh; if(hh) el.value = hh; if(a === 'e') r.g.entra = v; else r.g.sale = v; }
+    if(a === 'd') r.g.desc = el.value;
+    guardarBorrador(); pintar(); });
   window._hegPintar = pintar;
+  window._hegEstado = st;   // (para las pruebas)
 })();
 </script>
 <script>
@@ -20266,5 +20611,65 @@ async function _mantCompartirAviso(equipoId){
 })();
 </script>
 <!-- ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (fin) ══ -->
+<!-- HORARIO LABORAL EN LA FICHA (2026-11-30) -->
+<script>
+// ══ HORARIO LABORAL EN LA FICHA DE GERENCIA (2026-11-30, Miguel: «el horario en mis fichas, no en las de Elia») ═══════════════
+// Se ve y se edita SOLO en Gerencia (Personal → Empleados → ✏️ Editar; MT y MONHACO) y lo usa el reporte de horas extras de Gerencia MT.
+// Se guarda APARTE de la ficha de RRHH, en la sección de horas extras de Gerencia:
+//   rrhh/horasExtrasGer/horarios/<raíz>/<idEmpleado> = { lv: { entra:'07:30', sale:'16:30' }, sab: { entra:'07:30', sale:'11:30' } | null }
+// (sin sábado = no labora sábado). La ficha de Nexo RRHH (rrhh/<raíz>/empleados) NO se toca ni cambia; su «Horario de trabajo» es de Elia.
+(function(){
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function min(h){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(h || '').trim()); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+  function hm(h){ var m = min(h); if(!isFinite(m)) return ''; var hh = Math.floor(m / 60), mm = m % 60, ap = hh < 12 ? 'am' : 'pm', h12 = hh % 12 || 12; return h12 + ':' + String(mm).padStart(2, '0') + ' ' + ap; }
+  // hora escrita a mano → 'HH:MM' (24 h) · '' vacía · null no se entiende (igual que NXHE.hora): 17:30 · 1730 · 17 · 5:30 pm
+  function hora(t){ t = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ''); if(!t) return '';
+    var ap = /(a\.?m\.?|p\.?m\.?)$/.exec(t), h, m, x; if(ap) t = t.slice(0, -ap[1].length);
+    if((x = /^(\d{1,2})[:.h,](\d{1,2})$/.exec(t))){ h = +x[1]; m = +x[2]; } else if(/^\d{1,4}$/.test(t)){ if(t.length <= 2){ h = +t; m = 0; } else { h = +t.slice(0, t.length - 2); m = +t.slice(-2); } } else return null;
+    if(ap){ if(h < 1 || h > 12) return null; if(ap[1][0] === 'p' && h < 12) h += 12; if(ap[1][0] === 'a' && h === 12) h = 0; }
+    if(h > 23 || m > 59) return null; return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); }
+  window._heHora = hora;
+  var HOR = window._heHorarios = window._heHorarios || {};   // { raíz: { idEmpleado: horario } }
+  window._heHoraTxt = hm;
+  window._heHorarioTxt = function(h){ if(!h || !h.lv) return ''; return 'L–V ' + hm(h.lv.entra) + '–' + hm(h.lv.sale) + (h.sab ? ' · Sáb ' + hm(h.sab.entra) + '–' + hm(h.sab.sale) : ' · Sáb no labora'); };
+  window._heHorarioDe = function(raiz, id){ var h = (HOR[raiz] || {})[id]; return h && h.lv ? h : null; };
+  // línea de la tarjeta del empleado (se llena sola cuando llegan los horarios)
+  function linea(raiz, id){ var h = window._heHorarioDe(raiz, id); return h ? '🕒 Horario: ' + window._heHorarioTxt(h) : ''; }
+  window._heHorarioLinea = function(raiz, id){ return '<div class="sub" data-hehor="' + esc(raiz + '|' + id) + '">' + esc(linea(raiz, id)) + '</div>'; };
+  function refrescar(){ [].forEach.call(document.querySelectorAll('[data-hehor]'), function(el){ var a = el.getAttribute('data-hehor').split('|'), t = linea(a[0], a[1]); if(el.textContent !== t) el.textContent = t; }); }
+  function oir(){ var db = window._fbDB; if(!db || !db.ref){ setTimeout(oir, 1500); return; }
+    db.ref('rrhh/horasExtrasGer/horarios').on('value', function(s){ var v = s.val() || {}; Object.keys(HOR).forEach(function(k){ delete HOR[k]; }); Object.keys(v).forEach(function(k){ HOR[k] = v[k] || {}; }); refrescar(); }, function(){}); }
+  oir();
+  // al salir de una casilla de hora se acomoda (1730 → 17:30; 5:30 pm → 17:30)
+  document.addEventListener('change', function(ev){ var el = ev.target; if(!el || !el.getAttribute || !el.getAttribute('data-hehora')) return; var r = hora(el.value); if(r) el.value = r; });
+  // campos del formulario «Editar empleado» de Gerencia
+  window._heHorarioHTML = function(raiz, e){
+    var h = (e && e.id && window._heHorarioDe(raiz, e.id)) || {}, lv = h.lv || {}, sb = h.sab || {};
+    var t = function(id, v){ return '<input type="text" inputmode="numeric" autocomplete="off" placeholder="ej. 07:30" data-hehora="1" id="' + id + '" value="' + esc(v || '') + '" style="min-width:0">'; };   // (texto: con el reloj del navegador no se podía escribir 17, 18…)
+    return '<label>🕒 Horario laboral <span style="font-weight:400;color:#667085">(solo Gerencia · con él se calculan las horas extras)</span></label>'
+      + '<div class="g2"><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Lunes a viernes: entrada</div>' + t('e-hlv1', lv.entra) + '</div><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Lunes a viernes: salida</div>' + t('e-hlv2', lv.sale) + '</div></div>'
+      + '<div class="g2" style="margin-top:6px"><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Sábado: entrada</div>' + t('e-hsa1', sb.entra) + '</div><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Sábado: salida</div>' + t('e-hsa2', sb.sale) + '</div></div>'
+      + '<div style="font-size:11px;color:#667085;margin:2px 0 6px">Hora en 24 h (17:30 o 1730) o con am/pm (5:30 pm). Sábado vacío = no labora sábado (todo lo del sábado es extra). Domingo y feriados siempre al 100 %.</div>';
+  };
+  // lee los campos: undefined = sin horario · false = hay un error (ya avisado) · objeto = horario
+  window._heHorarioLeer = function(w){
+    var mal = [], v = function(id, nom){ var el = w.querySelector('#' + id), r = hora(el ? el.value : ''); if(r === null){ mal.push(nom + ' («' + el.value + '»)'); return ''; } if(el) el.value = r; return r; };
+    var a = v('e-hlv1', 'entrada de lunes a viernes'), b = v('e-hlv2', 'salida de lunes a viernes'), c = v('e-hsa1', 'entrada del sábado'), d = v('e-hsa2', 'salida del sábado');
+    if(mal.length){ alert('Horario laboral: no entiendo la hora de ' + mal.join(', ') + '. Escríbela como 17:30, 1730 o 5:30 pm.'); return false; }
+    if(!a && !b && !c && !d) return undefined;
+    if(!a || !b){ alert('Horario laboral: escribe la entrada y la salida de lunes a viernes.'); return false; }
+    if(min(b) <= min(a)){ alert('Horario laboral: la salida de lunes a viernes debe ser después de la entrada.'); return false; }
+    if((c && !d) || (!c && d)){ alert('Horario laboral: escribe la entrada y la salida del sábado, o deja las dos vacías si no labora sábado.'); return false; }
+    if(c && min(d) <= min(c)){ alert('Horario laboral: la salida del sábado debe ser después de la entrada.'); return false; }
+    return { lv: { entra: a, sale: b }, sab: c ? { entra: c, sale: d } : null };
+  };
+  // guarda (o quita, con null) el horario de un empleado; solo si cambió
+  window._heHorarioGuardar = function(raiz, id, h){
+    var antes = window._heHorarioDe(raiz, id); h = h || null;
+    if(JSON.stringify(antes || null) === JSON.stringify(h)) return Promise.resolve();
+    return window._fbDB.ref('rrhh/horasExtrasGer/horarios/' + raiz + '/' + id).set(h).then(function(){ if(!HOR[raiz]) HOR[raiz] = {}; if(h) HOR[raiz][id] = h; else delete HOR[raiz][id]; refrescar(); });
+  };
+})();
+</script>
 </body>
 </html>

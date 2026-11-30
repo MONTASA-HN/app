@@ -278,7 +278,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='80110ff7ccbe';
+  var APP_VERSION='1cbf63a15eb1';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -15021,6 +15021,7 @@ function _cliOrdenAlCerrar(o){
       var ce = e.contactoEmergencia || {}, ed = aFecha(e.fechaNacimiento) ? aniosEntre(aFecha(e.fechaNacimiento), new Date()) : null, dc = diasParaCumple(e.fechaNacimiento);
       return '<div class="card"><div class="nm">' + esc(e.nombreCompleto) + (dc === 0 ? ' 🎂' : '') + '</div>'
         + '<div class="sub" style="font-weight:700;color:#475467">💼 ' + esc(e.cargo || 'Sin cargo registrado') + '</div>'
+        + (window._heHorarioLinea ? window._heHorarioLinea(R, e.id) : '')   // (2026-11-30) horario de Gerencia
         + (function(pl){ var r = pl.roles.filter(function(x){ return x !== 'aviso' || pl.roles.length === 1; }).map(function(x){ return NOMBRE_ROL[x]; });
             return '<div class="sub">📋 En órdenes: <b>' + esc(pl.n) + '</b> · ' + (r.length ? r.join(', ') : '<span style="color:#b45309">no se elige en órdenes</span>') + '</div>'; })(entradaPlantilla(e))
         + '<div class="sub">🪪 Identidad: <b>' + esc(e.identidad || '—') + '</b></div>'
@@ -15050,6 +15051,7 @@ function _cliOrdenAlCerrar(o){
       + '<label>5. Fecha de nacimiento</label><input id="e-fn" type="date" value="' + esc(e.fechaNacimiento) + '">'
       + '<label>Felicitar en su cumpleaños como <span style="font-weight:400;color:#667085">(mensaje en todas las apps)</span></label><select id="e-trato"><option value="">— Sin indicar (mensaje neutro) —</option><option value="o"' + (e.trato === 'o' ? ' selected' : '') + '>Compañero</option><option value="a"' + (e.trato === 'a' ? ' selected' : '') + '>Compañera</option></select>'
       + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-top:10px"><input type="checkbox" id="e-enmant"' + (e.enMant ? ' checked' : '') + ' style="width:auto;margin:0"> 🔧 También aparece en órdenes de mantenimiento</label><div style="font-size:11px;color:#667085;margin:-2px 0 6px 26px">Se puede elegir en preventivos, correctivos y demás órdenes, sin contar en productividad ni en la Agenda.</div>'
+      + (window._heHorarioHTML ? window._heHorarioHTML(R, e) : '')   // (2026-11-30) horario laboral (solo Gerencia; horas extras)
       + '<label>6. Contacto de emergencia</label><input id="e-cn" placeholder="Nombre" value="' + esc(ce.nombre) + '" autocomplete="off">'
       + '<div class="g2" style="margin-top:6px"><div><input id="e-cp" placeholder="Parentesco (opcional)" value="' + esc(ce.parentesco) + '" autocomplete="off"></div><div><input id="e-ct" type="tel" placeholder="Teléfono del contacto" value="' + esc(ce.telefono) + '" autocomplete="off"></div></div>'
       + '<label>7. Dirección de vivienda (opcional)</label><textarea id="e-dir" rows="2">' + esc(e.direccion) + '</textarea>',
@@ -15057,6 +15059,7 @@ function _cliOrdenAlCerrar(o){
         var d = { nombreCompleto: val(w, 'e-nom').replace(/\s+/g, ' '), cargo: val(w, 'e-cargo'), nombreOrdenes: val(w, 'e-nord').replace(/\s+/g, ' '), identidad: fmtIdentidad(val(w, 'e-id')), telefono: fmtTel(val(w, 'e-tel')), cuentaBancaria: soloDigitos(val(w, 'e-cta')), fechaNacimiento: val(w, 'e-fn'), trato: val(w, 'e-trato'), enMant: !!(w.querySelector('#e-enmant') && w.querySelector('#e-enmant').checked),   // (2026-10-29)
          
           contactoEmergencia: { nombre: val(w, 'e-cn'), parentesco: val(w, 'e-cp'), telefono: fmtTel(val(w, 'e-ct')) }, direccion: val(w, 'e-dir') };
+        var _hor = window._heHorarioLeer ? window._heHorarioLeer(w) : undefined; if(_hor === false) return;   // (2026-11-30) horario laboral
         var falta = [];
         if(!d.nombreCompleto) falta.push('nombre completo');
         if(!d.cargo) falta.push('cargo o puesto');
@@ -15076,7 +15079,7 @@ function _cliOrdenAlCerrar(o){
         pin(function(){
           var id = e.id || ('emp_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
           var reg = Object.assign({}, e, d, { id: id, activo: e.activo === false ? false : true, creado: e.creado || Date.now(), actualizado: Date.now() });
-          escribir('empleados/' + id, reg, e).then(function(){ return enlazarVacaciones(reg, e.nombreCompleto); }).then(function(){ aviso('Empleado guardado ✓'); w.remove(); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
+          escribir('empleados/' + id, reg, e).then(function(){ return enlazarVacaciones(reg, e.nombreCompleto); }).then(function(){ return window._heHorarioGuardar ? window._heHorarioGuardar(R, id, _hor) : null; }).then(function(){ aviso('Empleado guardado ✓'); w.remove(); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
         }, n ? '🔒 Agregar empleado' : '🔒 Guardar empleado');
       });
     var nomEl = w.querySelector('#e-nom'), nordEl = w.querySelector('#e-nord');
@@ -20161,6 +20164,66 @@ window._nxExcelConLogo = function(wbX, archivo){
       alert(sin ? '⚠️ Sin conexión: el reporte TODAVÍA NO se guardó.\n\nNo cierres esta ventana. Cuando tengas señal, vuelve a tocar «Guardar reporte»: se usará el mismo número, sin duplicarlo.'
         : '⚠️ No se pudo guardar el reporte (' + ((e && e.message) || e) + ').\n\nNo se creó ningún reporte. Vuelve a tocar «Guardar reporte».');
     }).then(function(){ guardando = false; boton(false); });
+  };
+})();
+</script>
+<!-- HORARIO LABORAL EN LA FICHA (2026-11-30) -->
+<script>
+// ══ HORARIO LABORAL EN LA FICHA DE GERENCIA (2026-11-30, Miguel: «el horario en mis fichas, no en las de Elia») ═══════════════
+// Se ve y se edita SOLO en Gerencia (Personal → Empleados → ✏️ Editar; MT y MONHACO) y lo usa el reporte de horas extras de Gerencia MT.
+// Se guarda APARTE de la ficha de RRHH, en la sección de horas extras de Gerencia:
+//   rrhh/horasExtrasGer/horarios/<raíz>/<idEmpleado> = { lv: { entra:'07:30', sale:'16:30' }, sab: { entra:'07:30', sale:'11:30' } | null }
+// (sin sábado = no labora sábado). La ficha de Nexo RRHH (rrhh/<raíz>/empleados) NO se toca ni cambia; su «Horario de trabajo» es de Elia.
+(function(){
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function min(h){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(h || '').trim()); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+  function hm(h){ var m = min(h); if(!isFinite(m)) return ''; var hh = Math.floor(m / 60), mm = m % 60, ap = hh < 12 ? 'am' : 'pm', h12 = hh % 12 || 12; return h12 + ':' + String(mm).padStart(2, '0') + ' ' + ap; }
+  // hora escrita a mano → 'HH:MM' (24 h) · '' vacía · null no se entiende (igual que NXHE.hora): 17:30 · 1730 · 17 · 5:30 pm
+  function hora(t){ t = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ''); if(!t) return '';
+    var ap = /(a\.?m\.?|p\.?m\.?)$/.exec(t), h, m, x; if(ap) t = t.slice(0, -ap[1].length);
+    if((x = /^(\d{1,2})[:.h,](\d{1,2})$/.exec(t))){ h = +x[1]; m = +x[2]; } else if(/^\d{1,4}$/.test(t)){ if(t.length <= 2){ h = +t; m = 0; } else { h = +t.slice(0, t.length - 2); m = +t.slice(-2); } } else return null;
+    if(ap){ if(h < 1 || h > 12) return null; if(ap[1][0] === 'p' && h < 12) h += 12; if(ap[1][0] === 'a' && h === 12) h = 0; }
+    if(h > 23 || m > 59) return null; return String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); }
+  window._heHora = hora;
+  var HOR = window._heHorarios = window._heHorarios || {};   // { raíz: { idEmpleado: horario } }
+  window._heHoraTxt = hm;
+  window._heHorarioTxt = function(h){ if(!h || !h.lv) return ''; return 'L–V ' + hm(h.lv.entra) + '–' + hm(h.lv.sale) + (h.sab ? ' · Sáb ' + hm(h.sab.entra) + '–' + hm(h.sab.sale) : ' · Sáb no labora'); };
+  window._heHorarioDe = function(raiz, id){ var h = (HOR[raiz] || {})[id]; return h && h.lv ? h : null; };
+  // línea de la tarjeta del empleado (se llena sola cuando llegan los horarios)
+  function linea(raiz, id){ var h = window._heHorarioDe(raiz, id); return h ? '🕒 Horario: ' + window._heHorarioTxt(h) : ''; }
+  window._heHorarioLinea = function(raiz, id){ return '<div class="sub" data-hehor="' + esc(raiz + '|' + id) + '">' + esc(linea(raiz, id)) + '</div>'; };
+  function refrescar(){ [].forEach.call(document.querySelectorAll('[data-hehor]'), function(el){ var a = el.getAttribute('data-hehor').split('|'), t = linea(a[0], a[1]); if(el.textContent !== t) el.textContent = t; }); }
+  function oir(){ var db = window._fbDB; if(!db || !db.ref){ setTimeout(oir, 1500); return; }
+    db.ref('rrhh/horasExtrasGer/horarios').on('value', function(s){ var v = s.val() || {}; Object.keys(HOR).forEach(function(k){ delete HOR[k]; }); Object.keys(v).forEach(function(k){ HOR[k] = v[k] || {}; }); refrescar(); }, function(){}); }
+  oir();
+  // al salir de una casilla de hora se acomoda (1730 → 17:30; 5:30 pm → 17:30)
+  document.addEventListener('change', function(ev){ var el = ev.target; if(!el || !el.getAttribute || !el.getAttribute('data-hehora')) return; var r = hora(el.value); if(r) el.value = r; });
+  // campos del formulario «Editar empleado» de Gerencia
+  window._heHorarioHTML = function(raiz, e){
+    var h = (e && e.id && window._heHorarioDe(raiz, e.id)) || {}, lv = h.lv || {}, sb = h.sab || {};
+    var t = function(id, v){ return '<input type="text" inputmode="numeric" autocomplete="off" placeholder="ej. 07:30" data-hehora="1" id="' + id + '" value="' + esc(v || '') + '" style="min-width:0">'; };   // (texto: con el reloj del navegador no se podía escribir 17, 18…)
+    return '<label>🕒 Horario laboral <span style="font-weight:400;color:#667085">(solo Gerencia · con él se calculan las horas extras)</span></label>'
+      + '<div class="g2"><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Lunes a viernes: entrada</div>' + t('e-hlv1', lv.entra) + '</div><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Lunes a viernes: salida</div>' + t('e-hlv2', lv.sale) + '</div></div>'
+      + '<div class="g2" style="margin-top:6px"><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Sábado: entrada</div>' + t('e-hsa1', sb.entra) + '</div><div><div style="font-size:11.5px;color:#667085;margin-bottom:2px">Sábado: salida</div>' + t('e-hsa2', sb.sale) + '</div></div>'
+      + '<div style="font-size:11px;color:#667085;margin:2px 0 6px">Hora en 24 h (17:30 o 1730) o con am/pm (5:30 pm). Sábado vacío = no labora sábado (todo lo del sábado es extra). Domingo y feriados siempre al 100 %.</div>';
+  };
+  // lee los campos: undefined = sin horario · false = hay un error (ya avisado) · objeto = horario
+  window._heHorarioLeer = function(w){
+    var mal = [], v = function(id, nom){ var el = w.querySelector('#' + id), r = hora(el ? el.value : ''); if(r === null){ mal.push(nom + ' («' + el.value + '»)'); return ''; } if(el) el.value = r; return r; };
+    var a = v('e-hlv1', 'entrada de lunes a viernes'), b = v('e-hlv2', 'salida de lunes a viernes'), c = v('e-hsa1', 'entrada del sábado'), d = v('e-hsa2', 'salida del sábado');
+    if(mal.length){ alert('Horario laboral: no entiendo la hora de ' + mal.join(', ') + '. Escríbela como 17:30, 1730 o 5:30 pm.'); return false; }
+    if(!a && !b && !c && !d) return undefined;
+    if(!a || !b){ alert('Horario laboral: escribe la entrada y la salida de lunes a viernes.'); return false; }
+    if(min(b) <= min(a)){ alert('Horario laboral: la salida de lunes a viernes debe ser después de la entrada.'); return false; }
+    if((c && !d) || (!c && d)){ alert('Horario laboral: escribe la entrada y la salida del sábado, o deja las dos vacías si no labora sábado.'); return false; }
+    if(c && min(d) <= min(c)){ alert('Horario laboral: la salida del sábado debe ser después de la entrada.'); return false; }
+    return { lv: { entra: a, sale: b }, sab: c ? { entra: c, sale: d } : null };
+  };
+  // guarda (o quita, con null) el horario de un empleado; solo si cambió
+  window._heHorarioGuardar = function(raiz, id, h){
+    var antes = window._heHorarioDe(raiz, id); h = h || null;
+    if(JSON.stringify(antes || null) === JSON.stringify(h)) return Promise.resolve();
+    return window._fbDB.ref('rrhh/horasExtrasGer/horarios/' + raiz + '/' + id).set(h).then(function(){ if(!HOR[raiz]) HOR[raiz] = {}; if(h) HOR[raiz][id] = h; else delete HOR[raiz][id]; refrescar(); });
   };
 })();
 </script>

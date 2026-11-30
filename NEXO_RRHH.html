@@ -52,7 +52,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='90eff8d72530';
+  var APP_VERSION='d3f16da73b3b';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1739,6 +1739,18 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       nuevas.forEach(function(r){ HEG.hechos[per + '|' + r + '|' + dest[r].id] = 1; });   // una sola vez por planilla (la base avisa varias veces)
       setTimeout(function(){ aplicarHEG(per, false, nuevas).catch(function(){ nuevas.forEach(function(r){ HEG.hechos[per + '|' + r + '|' + dest[r].id] = 0; }); }); }, 0); });
   }
+  // (2026-11-30, Miguel) Gerencia ELIMINÓ el reporte que esta planilla ya tenía cargado: aviso y botón para quitar esas horas.
+  // Solo se quitan las filas que vinieron del reporte (heGer); las horas escritas a mano y las planillas cerradas no se tocan.
+  function hegEliminado(p, tr){ var d = HEG.indice[tr], m = p.heGer; return !!(m && d && d.eliminado && !hegDe(tr) && lista(p.filas).some(function(f){ return f && f.heGer; })) ? d : null; }
+  function quitarHEG(per){
+    var dest = hegDest(per), up = {}, n = 0;
+    Object.keys(dest).forEach(function(r){ var p = dest[r]; if(!p || !p.heGer) return;
+      lista(p.filas).forEach(function(f){ if(!f || !f.heGer) return; var b = 'rrhh/' + r + '/planillas/' + p.id + '/filas/' + f.empId + '/'; up[b + 'horasExtras'] = 0; up[b + 'heHoras'] = null; up[b + 'heGer'] = null; n++; });
+      up['rrhh/' + r + '/planillas/' + p.id + '/heGer'] = null; });
+    if(!Object.keys(up).length) return Promise.resolve(0);
+    return db().ref().update(up).then(function(){ aviso('🧹 Se quitaron las horas del reporte eliminado (' + n + ' persona' + (n === 1 ? '' : 's') + ') ✓'); return n; })
+      .catch(function(er){ aviso('No se quitaron las horas: ' + er.message, true); });
+  }
   function asignarHEG(per){
     var x = hegDe(per); if(!x) return; var dest = hegDest(per);
     var filas = hegFilas(x).filter(function(fx){ return heTotH(fx.h) > 0 && !heBuscar(fx.raiz, dest, fx.nombre).id; });
@@ -1750,6 +1762,8 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   function avisoHEG(p){
     var tr = hegTrab(p.periodo), x = hegDe(tr), m = p.heGer;   // (2026-11-23) esta planilla paga las horas de la quincena ANTERIOR
     var dos = '<div class="sub" style="color:#1d2433;margin-bottom:4px">💵 Período de pago: <b>' + esc(hegTit(p.periodo)) + '</b> · ⏱ Horas extras trabajadas: <b>' + esc(hegTit(tr)) + '</b></div>';
+    var _del = hegEliminado(p, tr);   // (2026-11-30) Gerencia eliminó el reporte que esta planilla ya tenía
+    if(_del) return '<div class="card" style="border:2px solid #e34948;background:#fff4f4">' + dos + '<div class="nm">⚠️ ' + esc(_del.por || 'Gerencia') + ' eliminó el reporte de horas extras trabajadas ' + esc(hegTit(tr)) + '</div><div class="sub">Esta planilla todavía tiene las horas de ese reporte. Si ya no van, quítalas aquí (las horas escritas a mano no se tocan). Si Gerencia hace un reporte nuevo, se carga solo.</div><div class="acc" style="margin:8px 0 0"><button class="bt bp" data-a="heg-quitar" data-p="' + esc(tr) + '">🧹 Quitar las horas del reporte eliminado</button></div></div>';
     if(m && m.de && m.de !== tr) return '<div class="card" style="border:2px solid #e34948;background:#fff4f4">' + dos + '<div class="nm">⚠️ Esta planilla tiene horas extras de otra quincena (' + esc(hegTit(m.de)) + ')</div><div class="sub">Revísalas antes de cerrar: a esta planilla le tocan las horas trabajadas ' + esc(hegTit(tr)) + '.</div></div>';
     if(!x) return '<div class="card" style="padding:10px 14px;background:#f8f9fb">' + dos + '<div class="sub">⏱ Todavía no hay reporte de horas extras de Gerencia de la quincena trabajada ' + esc(hegTit(tr)) + '. Cuando Miguel lo suba en Gerencia MT, las horas se cargan solas aquí. No se usa el reporte de ninguna otra quincena.</div></div>';
     var bajar = ' <a href="#" data-a="arch-ver" data-id="ger:' + esc(tr) + '" style="color:#1f3864;font-weight:700">ver</a> · <a href="#" data-a="arch-bajar" data-id="ger:' + esc(tr) + '" style="color:#1f3864;font-weight:700">descargar</a>';
@@ -2409,6 +2423,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'cum-msg'){ var kk = t.getAttribute('data-k'), ta = document.querySelector('[data-cumta="' + kk + '"]'); if(ta){ ta.style.display = ta.style.display === 'none' ? '' : 'none'; } return; }
     if(a === 'heg-jalar'){ if(!confirm('Se cargan en la planilla las horas extras trabajadas ' + hegTit(t.getAttribute('data-p')) + ' del reporte de Gerencia (las planillas cerradas no se tocan; si alguien tiene horas escritas a mano, te pregunto antes).\n\n¿Seguir?')) return; return aplicarHEG(t.getAttribute('data-p'), true); }
     if(a === 'heg-asignar') return asignarHEG(t.getAttribute('data-p'));
+    if(a === 'heg-quitar'){ if(!confirm('Se quitan de la planilla las horas extras que venían del reporte eliminado por Gerencia (quincena trabajada ' + hegTit(t.getAttribute('data-p')) + '). Las horas escritas a mano no se tocan.\n\n¿Seguir?')) return; return quitarHEG(t.getAttribute('data-p')); }   // (2026-11-30)
     if(a === 'arch-bajar') return descargarArchivo(t.getAttribute('data-id'));
     if(a === 'pl-abrir'){ ui.plan = { raiz: t.getAttribute('data-r'), id: t.getAttribute('data-id') }; pintar(); window.scrollTo(0, 0); return; }
     if(/^pl-/.test(a)) return planAccion(a, t);
