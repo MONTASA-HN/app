@@ -52,7 +52,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='c6b2b7a077e6';
+  var APP_VERSION='2ae9aefd8a8b';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1269,7 +1269,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     hegAuto();
     if(ui.plan){ return pintarPlanilla(c); }
     var soloVer = permisoRol === 'planilla', h = '<div class="pl-lista-cab" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center"><div class="nm" style="flex:1">💵 Planillas quincenales</div>'
-      + (soloVer ? '' : '<button class="bt bp" data-a="pl-nueva">➕ Nueva quincena</button>') + '<button class="bt" data-a="pl-libro">⬇ Excel del período (todas)</button></div>';
+      + (soloVer ? '' : '<button class="bt bp" data-a="pl-nueva">➕ Nueva quincena</button>') + '<button class="bt" data-a="pl-resumen">📊 Resumen de planillas</button><button class="bt" data-a="pl-libro">⬇ Excel del período (todas)</button></div>';
     var periodos = {}; raices().forEach(function(r){ planillas(r).forEach(function(p){ (periodos[p.periodo] = periodos[p.periodo] || []).push({ r: r, p: p }); }); });
     var ks0 = Object.keys(periodos).sort().reverse(), hist = ks0.filter(function(k){ return periodos[k].every(function(x){ return x.p.historica; }); }), ks = ks0.filter(function(k){ return hist.indexOf(k) < 0; });
     if(!ks.length) h += '<div class="card" style="text-align:center;color:#667085">Todavía no hay planillas.' + (soloVer ? '' : ' Crea la primera con «➕ Nueva quincena».') + '</div>';
@@ -1420,8 +1420,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   // Excel con el mismo orden del formato: hoja por empresa (departamentos, subtotales, total, firmas y notas) + RESUMEN
   function excelPlanilla(lst, nombre){
     libPlanillaXLSX().then(function(XLSX){
-      var wb = XLSX.utils.book_new(), resumen = [['Resumen de planillas'], [lst[0] ? titPlan(lst[0].p).replace('PLANILLA', 'Quincena') : ''], [], ['Empresa', '# Colaboradores', 'Planilla', 'Comisiones', 'Bonos', 'Horas Extras', 'Total a Pagar']];
-      var T = [0, 0, 0, 0, 0, 0];
+      var wb = XLSX.utils.book_new();
       lst.forEach(function(x){
         var raiz = x.r, p = x.p, cols = colsI(raiz, p).concat(['_dev'], colsD(raiz, p), ['_ded', '_neto']), nomC = function(k){ return { _dev: 'Total Devengado', _ded: 'Total Deducciones', _neto: 'Neto a Pagar' }[k] || NOMCOL[k]; };
         var A = [[p.titulo || titPlan(p)], [cfg(raiz).razon], [], ['Código', 'Nombres'].concat(cols.map(nomC), ['Comentarios'])], dep = null, sub = null, tipos = ['tit', 'tit', '', 'cab'];
@@ -1437,16 +1436,97 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         ws['!cols'] = [{ wch: 10 }, { wch: 36 }].concat(cols.map(function(){ return { wch: 13 }; }), [{ wch: 33 }]);
         estiloHoja(XLSX, ws, tipos, cols.length + 3, 1);
         XLSX.utils.book_append_sheet(wb, ws, nomEmp(raiz).slice(0, 30));
-        resumen.push([nomEmp(raiz), rs.n, rs.planilla, rs.com, rs.bon, rs.he, rs.neto]); [rs.n, rs.planilla, rs.com, rs.bon, rs.he, rs.neto].forEach(function(n, i){ T[i] += n; });
       });
-      resumen.push(['Total'].concat(T.map(r2)));
-      var wr = XLSX.utils.aoa_to_sheet(resumen); fmtMiles(wr, 2); wr['!cols'] = [{ wch: 16 }, { wch: 15 }, { wch: 15 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 15 }];
-      var tr = ['tit', 'tit', '', 'cab']; tr[resumen.length - 1] = 'tot'; estiloHoja(XLSX, wr, tr, 7, 0);
+      var wr = hojaResumen(XLSX, datosResumen(lst));   // (2026-11-30) mismo cuadro con formato que «📊 Resumen de planillas»
       XLSX.utils.book_append_sheet(wb, wr, 'RESUMEN'); wb.SheetNames.unshift(wb.SheetNames.pop());
       XLSX.writeFile(wb, String(nombre).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx');
     }).catch(function(er){ aviso('No se pudo exportar: ' + er.message, true); });
   }
   function fmtMiles(ws, desde){ var U = (window.XLSX || window._XLSXS).utils; Object.keys(ws).forEach(function(k){ if(k[0] === '!') return; var c = ws[k]; if(c.t === 'n' && U.decode_cell(k).c >= desde) c.z = '#,##0.00'; }); }
+  // ── 📊 Resumen de planillas (2026-11-30, Elia: «necesito también que NEXO me haga el resumen de todas las planillas»; formato de su cuadro) ──
+  // Una fila por empresa con planilla en esa quincena: # colaboradores, Planilla (neto − comisiones − bonos − horas extras), Comisiones, Bonos,
+  // Horas Extras y Total a Pagar (neto), como resumenPlan. Solo lee: no cambia nada. En pantalla, en Excel (con formato) y como imagen.
+  function nomBonito(r){ return { montasa: 'MT Rental', monhaco: 'Monhaco', monhagro: 'Monhagro', seguridad: 'Seguridad' }[r] || nomEmp(r); }
+  function listaY(a){ return a.length <= 1 ? a.join('') : a.slice(0, -1).join(', ') + ' Y ' + a[a.length - 1]; }
+  function quincenaLarga(per){ var a = String(per || '').split('-'); if(!/^[12]$/.test(a[2] || '')) return titPlan({ periodo: per }); var m = MESES[(+a[1] || 1) - 1];
+    return 'Quincena del ' + (a[2] === '1' ? '1 al 15' : '16 al ' + new Date(+a[0], +a[1], 0).getDate()) + ' de ' + m.charAt(0).toUpperCase() + m.slice(1) + ' del ' + a[0]; }
+  function datosResumen(lst){
+    var filas = EMPRESAS.map(function(E){ var xs = (lst || []).filter(function(y){ return y.r === E.raiz; }); if(!xs.length) return null;
+      var o = { r: E.raiz, nom: nomBonito(E.raiz), n: 0, planilla: 0, com: 0, bon: 0, he: 0, neto: 0 };
+      xs.forEach(function(x){ var rs = resumenPlan(x.r, x.p); ['n', 'planilla', 'com', 'bon', 'he', 'neto'].forEach(function(k){ o[k] = r2(o[k] + rs[k]); }); }); return o; }).filter(Boolean);
+    var tot = { n: 0, planilla: 0, com: 0, bon: 0, he: 0, neto: 0 }; filas.forEach(function(x){ Object.keys(tot).forEach(function(k){ tot[k] = r2(tot[k] + x[k]); }); });
+    var per = lst && lst[0] ? lst[0].p.periodo : '';
+    return { per: per, filas: filas, tot: tot, titulo: 'Resumen de planillas ' + listaY(filas.map(function(x){ return nomEmp(x.r); })), sub: quincenaLarga(per) };
+  }
+  var RES_CAB = ['Empresa', '# Colaboradores', 'Planilla', 'Comisiones', 'Bonos', 'Horas Extras', 'Total a Pagar'], RES_K = ['planilla', 'com', 'bon', 'he', 'neto'];
+  var LPS_FMT = '_-"L"* #,##0.00_-;-"L"* #,##0.00_-;_-"L"* "-"??_-;_-@_-';   // contabilidad con «L» (cero = guion), como el cuadro de Elia
+  function hojaResumen(X, dr){
+    var A = [[dr.titulo], [dr.sub], [], RES_CAB.slice()];
+    dr.filas.forEach(function(x){ A.push([x.nom, x.n].concat(RES_K.map(function(k){ return x[k]; }))); });
+    A.push(['Total', dr.tot.n].concat(RES_K.map(function(k){ return dr.tot[k]; })));
+    var ws = X.utils.aoa_to_sheet(A), U = X.utils, ult = A.length - 1;
+    ws['!cols'] = [{ wch: 16 }, { wch: 14 }, { wch: 18 }, { wch: 16 }, { wch: 13 }, { wch: 16 }, { wch: 19 }];
+    ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: 6 } }, { s: { r: 1, c: 0 }, e: { r: 1, c: 6 } }];
+    ws['!rows'] = [{ hpt: 21 }, { hpt: 21 }, { hpt: 6 }, { hpt: 33 }];
+    for(var r = 4; r <= ult; r++) for(var c = 2; c <= 6; c++){ var ce = ws[U.encode_cell({ r: r, c: c })]; if(ce) ce.z = LPS_FMT; }
+    if(X !== window._XLSXS) return ws;   // sin la librería de formato: mismos datos, sin colores
+    var fino = { style: 'thin', color: { rgb: '000000' } }, grueso = { style: 'medium', color: { rgb: '000000' } };
+    for(r = 0; r <= ult; r++){ if(r === 2) continue;
+      for(c = 0; c <= 6; c++){ var ad = U.encode_cell({ r: r, c: c }), cel = ws[ad] || (ws[ad] = { t: 's', v: '' }), st = { font: { name: 'Arial', sz: 12 }, border: { top: fino, bottom: fino, left: fino, right: fino } };
+        if(r <= 1){ st.font = { name: 'Arial', sz: 14, bold: true }; st.alignment = { horizontal: 'center', vertical: 'center' };
+          st.border = { top: r === 0 ? grueso : { style: 'none' }, bottom: r === 1 ? grueso : { style: 'none' }, left: c === 0 ? grueso : { style: 'none' }, right: c === 6 ? grueso : { style: 'none' } }; }
+        else if(r === 3){ st.font = { name: 'Times New Roman', sz: c === 1 ? 9 : 14, bold: true }; st.alignment = { horizontal: 'center', vertical: 'center', wrapText: true }; if(c === 1) cel.v = '#\nColaboradores'; }
+        else { if(c === 1) st.alignment = { horizontal: 'center' }; if(c >= 2) st.numFmt = LPS_FMT;
+          if(r === ult){ st.font = { name: 'Arial', sz: c === 6 ? 13 : 12, bold: true }; st.fill = { patternType: 'solid', fgColor: { rgb: c === 6 ? 'FFFF00' : '92D050' } }; } }
+        cel.s = st; } }
+    return ws;
+  }
+  function excelResumen(lst){ var dr = datosResumen(lst);
+    libPlanillaXLSX().then(function(X){ var wb = X.utils.book_new(); X.utils.book_append_sheet(wb, hojaResumen(X, dr), 'RESUMEN'); X.writeFile(wb, ('Resumen_planillas_' + dr.sub).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx'); })
+      .catch(function(er){ aviso('No se pudo exportar: ' + er.message, true); }); }
+  function lpsTxt(n){ return Math.abs(n) < 0.005 ? '-' : mon(n); }
+  function tablaResumenHTML(dr){
+    var b = 'border:1px solid #000;padding:4px 8px', din = function(n){ return '<td style="' + b + ';white-space:nowrap"><span style="float:left">L</span><span style="display:inline-block;min-width:90px;text-align:right;float:right">' + lpsTxt(n) + '</span></td>'; };
+    return '<table style="border-collapse:collapse;font-family:Arial,sans-serif;font-size:14px;color:#000;background:#fff;min-width:640px;width:100%">'
+      + '<tr><td colspan="7" style="border:2px solid #000;border-bottom:none;text-align:center;font-weight:700;font-size:16px;padding:8px 6px 2px">' + esc(dr.titulo) + '</td></tr>'
+      + '<tr><td colspan="7" style="border:2px solid #000;border-top:none;text-align:center;font-weight:700;font-size:16px;padding:2px 6px 8px">' + esc(dr.sub) + '</td></tr>'
+      + '<tr><td colspan="7" style="height:6px;padding:0"></td></tr>'
+      + '<tr>' + RES_CAB.map(function(h, i){ return '<th style="' + b + ';font-family:\'Times New Roman\',serif;font-size:' + (i === 1 ? '11px' : '16px') + ';text-align:center">' + (i === 1 ? '#<br>Colaboradores' : h) + '</th>'; }).join('') + '</tr>'
+      + dr.filas.map(function(x){ return '<tr><td style="' + b + '">' + esc(x.nom) + '</td><td style="' + b + ';text-align:center">' + x.n + '</td>' + RES_K.map(function(k){ return din(x[k]); }).join('') + '</tr>'; }).join('')
+      + '<tr style="background:#92d050;font-weight:700"><td style="' + b + '">Total</td><td style="' + b + ';text-align:center">' + dr.tot.n + '</td>' + RES_K.map(function(k){ return din(dr.tot[k]).replace('<td style="', k === 'neto' ? '<td style="background:#ffff00;font-size:15px;' : '<td style="'); }).join('') + '</tr></table>';
+  }
+  // imagen PNG del cuadro (dibujada con canvas: no depende de librerías)
+  function imagenResumen(dr){
+    var W = [150, 108, 190, 140, 120, 150, 165], X0 = 10, tw = W.reduce(function(a, b){ return a + b; }, 0), hT = 84, hG = 8, hC = 62, hF = 34, nf = dr.filas.length + 1, k = 2;
+    var cv = document.createElement('canvas'), H = 10 + hT + hG + hC + nf * hF + 10; cv.width = (tw + 20) * k; cv.height = H * k; var g = cv.getContext('2d'); g.scale(k, k);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, tw + 20, H); g.strokeStyle = '#000'; g.fillStyle = '#000'; g.textBaseline = 'middle';
+    g.lineWidth = 2; g.strokeRect(X0, 10, tw, hT); g.font = 'bold 21px Arial'; g.textAlign = 'center'; g.fillText(dr.titulo, X0 + tw / 2, 10 + hT * 0.32); g.fillText(dr.sub, X0 + tw / 2, 10 + hT * 0.72);
+    var y = 10 + hT + hG, xs = [X0]; W.forEach(function(w){ xs.push(xs[xs.length - 1] + w); });
+    var celda = function(i, y0, h, fondo){ if(fondo){ g.fillStyle = fondo; g.fillRect(xs[i], y0, W[i], h); g.fillStyle = '#000'; } g.lineWidth = 1; g.strokeRect(xs[i], y0, W[i], h); };
+    RES_CAB.forEach(function(t, i){ celda(i, y, hC); g.textAlign = 'center';
+      if(i === 1){ g.font = 'bold 13px "Times New Roman"'; g.fillText('#', xs[i] + W[i] / 2, y + hC * 0.34); g.fillText('Colaboradores', xs[i] + W[i] / 2, y + hC * 0.66); }
+      else { g.font = 'bold 21px "Times New Roman"'; g.fillText(t, xs[i] + W[i] / 2, y + hC / 2); } });
+    y += hC;
+    dr.filas.concat([{ nom: 'Total', n: dr.tot.n, planilla: dr.tot.planilla, com: dr.tot.com, bon: dr.tot.bon, he: dr.tot.he, neto: dr.tot.neto, total: true }]).forEach(function(x){
+      for(var i = 0; i < 7; i++) celda(i, y, hF, x.total ? (i === 6 ? '#ffff00' : '#92d050') : null);
+      g.font = (x.total ? 'bold ' : '') + '20px Arial'; g.textAlign = 'left'; g.fillText(x.nom, xs[0] + 6, y + hF / 2); g.textAlign = 'center'; g.fillText(String(x.n), xs[1] + W[1] / 2, y + hF / 2);
+      RES_K.forEach(function(kk, j){ var i = j + 2; g.font = (x.total ? 'bold ' : '') + (x.total && kk === 'neto' ? '21px' : '20px') + ' Arial'; g.textAlign = 'left'; g.fillText('L', xs[i] + 8, y + hF / 2); g.textAlign = 'right'; g.fillText(lpsTxt(x[kk]), xs[i] + W[i] - (Math.abs(x[kk]) < 0.005 ? 30 : 8), y + hF / 2); });
+      y += hF; });
+    cv.toBlob(function(bl){ var a = document.createElement('a'); a.href = URL.createObjectURL(bl); a.download = ('Resumen_planillas_' + dr.sub).replace(/\s+/g, '_') + '.png'; document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000); }, 'image/png');
+    return cv;
+  }
+  function resumenPlanillas(){
+    var per = {}; EMPRESAS.forEach(function(E){ if((D[E.raiz]._sinAcceso || {}).planillas) return; planillas(E.raiz).forEach(function(p){ if(esDecimo(p)) return; (per[p.periodo] = per[p.periodo] || []).push({ r: E.raiz, p: p }); }); });
+    var ks = Object.keys(per).sort().reverse(); if(!ks.length){ alert('No hay planillas.'); return; }
+    var w = ventana('📊 Resumen de planillas', '<label>Quincena</label><select id="rp-p">' + ks.map(function(k){ return '<option value="' + k + '">' + esc(quincenaLarga(k)) + ' (' + per[k].map(function(x){ return nomEmp(x.r); }).join(' + ') + ')</option>'; }).join('') + '</select>'
+      + '<div id="rp-v" style="margin-top:12px;overflow:auto"></div><div style="margin-top:10px"><button class="bt" data-rp="img" type="button">🖼 Descargar imagen</button></div>', function(w){ excelResumen(per[v(w, 'rp-p')]); }, '⬇ Excel');
+    w.querySelector('.rh-w').style.maxWidth = '860px';
+    var ver = function(){ var lst = per[v(w, 'rp-p')], falta = EMPRESAS.filter(function(E){ return !(D[E.raiz]._sinAcceso || {}).planillas && !lst.some(function(x){ return x.r === E.raiz; }); });
+      w.querySelector('#rp-v').innerHTML = tablaResumenHTML(datosResumen(lst)) + (falta.length ? '<div class="sub" style="color:#b45309;margin-top:6px">⚠️ Sin planilla en NEXO para esta quincena: ' + falta.map(function(E){ return E.nombre; }).join(', ') + ' (no se incluyen).</div>' : '')
+        + (lst.some(function(x){ return x.p.estado !== 'cerrada'; }) ? '<div class="sub" style="margin-top:4px">ℹ️ Incluye planillas en borrador: los montos pueden cambiar hasta que se cierren.</div>' : ''); };
+    w.querySelector('#rp-p').addEventListener('change', ver); ver();
+    w.querySelector('[data-rp="img"]').addEventListener('click', function(){ imagenResumen(datosResumen(per[v(w, 'rp-p')])); });
+  }
   function libroPeriodo(){
     var per = {}; raices().forEach(function(r){ planillas(r).forEach(function(p){ (per[p.periodo] = per[p.periodo] || []).push({ r: r, p: p }); }); });
     var ks = Object.keys(per).sort().reverse(); if(!ks.length){ alert('No hay planillas.'); return; }
@@ -2459,6 +2539,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'inc-ed' || a === 'inc-an'){ var ir = t.getAttribute('data-r'), ie = D[ir].empleados[t.getAttribute('data-e')], ii = (D[ir].incapacidades || {})[t.getAttribute('data-i')]; if(!ie || !ii) return; return a === 'inc-ed' ? formIncapacidad(ir, ie, ii) : anularIncapacidad(ir, ii); }
     if(a === 'pl-nueva') return nuevaPlanilla(ui.emp === 'todas' ? 'montasa' : ui.emp);
     if(a === 'pl-libro') return libroPeriodo();
+    if(a === 'pl-resumen') return resumenPlanillas();
     if(a === 'pl-he-per') return subirHorasExtra(t.getAttribute('data-p'));
     if(a === 'arch-ver') return verArchivo(t.getAttribute('data-id'));
     if(a === 'cum-compartir') return compartirCumple(t.getAttribute('data-k'));
