@@ -52,7 +52,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='508b82291d57';
+  var APP_VERSION='ef8f068938a3';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1435,7 +1435,8 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         var ws = XLSX.utils.aoa_to_sheet(A); fmtMiles(ws, 3);   // columna D en adelante (C = días)
         ws['!cols'] = [{ wch: 10 }, { wch: 36 }].concat(cols.map(function(){ return { wch: 13 }; }), [{ wch: 33 }]);
         estiloHoja(XLSX, ws, tipos, cols.length + 3, 1);
-        XLSX.utils.book_append_sheet(wb, ws, nomEmp(raiz).slice(0, 30));
+        var nh = nomEmp(raiz).slice(0, 30), j = 2; while(wb.SheetNames.indexOf(nh) >= 0) nh = nomEmp(raiz).slice(0, 25) + ' (' + (j++) + ')';   // (2026-11-30) dos planillas de la misma empresa: no chocan los nombres de hoja
+        XLSX.utils.book_append_sheet(wb, ws, nh);
       });
       var wr = hojaResumen(XLSX, datosResumen(lst));   // (2026-11-30) mismo cuadro con formato que «📊 Resumen de planillas»
       XLSX.utils.book_append_sheet(wb, wr, 'RESUMEN'); wb.SheetNames.unshift(wb.SheetNames.pop());
@@ -1519,19 +1520,22 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var per = {}; EMPRESAS.forEach(function(E){ if((D[E.raiz]._sinAcceso || {}).planillas) return; planillas(E.raiz).forEach(function(p){ if(esDecimo(p)) return; (per[p.periodo] = per[p.periodo] || []).push({ r: E.raiz, p: p }); }); });
     var ks = Object.keys(per).sort().reverse(); if(!ks.length){ alert('No hay planillas.'); return; }
     var w = ventana('📊 Resumen de planillas', '<label>Quincena</label><select id="rp-p">' + ks.map(function(k){ return '<option value="' + k + '">' + esc(quincenaLarga(k)) + ' (' + per[k].map(function(x){ return nomEmp(x.r); }).join(' + ') + ')</option>'; }).join('') + '</select>'
-      + '<div id="rp-v" style="margin-top:12px;overflow:auto"></div><div style="margin-top:10px"><button class="bt" data-rp="img" type="button">🖼 Descargar imagen</button></div>', function(w){ excelResumen(per[v(w, 'rp-p')]); }, '⬇ Excel');
+      + '<div id="rp-v" style="margin-top:12px;overflow:auto"></div><div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="bt" data-rp="solo" type="button">⬇ Solo el resumen</button><button class="bt" data-rp="img" type="button">🖼 Descargar imagen</button></div>',
+      // (2026-11-30, Elia: «el resumen en Excel con todas las planillas: una hoja con el resumen y cada planilla en hojas individuales con su nombre de empresa»)
+      function(w){ var k = v(w, 'rp-p'); excelPlanilla(per[k], 'Planillas ' + quincenaLarga(k)); }, '⬇ Excel: resumen + todas las planillas');
     w.querySelector('.rh-w').style.maxWidth = '860px';
     var ver = function(){ var lst = per[v(w, 'rp-p')], falta = EMPRESAS.filter(function(E){ return !(D[E.raiz]._sinAcceso || {}).planillas && !lst.some(function(x){ return x.r === E.raiz; }); });
       w.querySelector('#rp-v').innerHTML = tablaResumenHTML(datosResumen(lst)) + (falta.length ? '<div class="sub" style="color:#b45309;margin-top:6px">⚠️ Sin planilla en NEXO para esta quincena: ' + falta.map(function(E){ return E.nombre; }).join(', ') + ' (no se incluyen).</div>' : '')
         + (lst.some(function(x){ return x.p.estado !== 'cerrada'; }) ? '<div class="sub" style="margin-top:4px">ℹ️ Incluye planillas en borrador: los montos pueden cambiar hasta que se cierren.</div>' : ''); };
     w.querySelector('#rp-p').addEventListener('change', ver); ver();
     w.querySelector('[data-rp="img"]').addEventListener('click', function(){ imagenResumen(datosResumen(per[v(w, 'rp-p')])); });
+    w.querySelector('[data-rp="solo"]').addEventListener('click', function(){ excelResumen(per[v(w, 'rp-p')]); });
   }
   function libroPeriodo(){
     var per = {}; raices().forEach(function(r){ planillas(r).forEach(function(p){ (per[p.periodo] = per[p.periodo] || []).push({ r: r, p: p }); }); });
     var ks = Object.keys(per).sort().reverse(); if(!ks.length){ alert('No hay planillas.'); return; }
     ventana('⬇ Excel del período', '<label>Quincena</label><select id="lp-p">' + ks.map(function(k){ return '<option value="' + k + '">' + titPlan({ periodo: k }) + ' (' + per[k].map(function(x){ return nomEmp(x.r); }).join(' + ') + ')</option>'; }).join('') + '</select>', function(w){
-      var k = v(w, 'lp-p'); w.remove(); excelPlanilla(per[k], titPlan({ periodo: k }) + ' MT y MH'); }, '⬇ Descargar');
+      var k = v(w, 'lp-p'); w.remove(); excelPlanilla(per[k], 'Planillas ' + quincenaLarga(k)); }, '⬇ Descargar');   // (2026-11-30) antes decía «MT y MH» aunque vinieran las 4 empresas
   }
   // Archivo de pago para el banco (una por empresa), columnas del archivo que usa RRHH
   function archivoBanco(raiz, p){
