@@ -278,7 +278,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='73619339d99b';
+  var APP_VERSION='80110ff7ccbe';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -20076,5 +20076,93 @@ window._nxExcelConLogo = function(wbX, archivo){
 })();
 </script>
 <!-- ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (fin) ══ -->
+<!-- COBROS MH · GUARDADO SEGURO DEL RC (2026-11-29) -->
+<script>
+// ══ COBROS MH · GUARDADO SEGURO DEL RC (2026-11-29, Miguel: «Cobros» también en Técnicos MH) ═════════════════════════════════
+// El MISMO bloque va en Técnicos, Logística, Supervisión y Gerencia MONHACO (las cuatro crean reportes en monhaco/cobros).
+// Solo cambia cómo se GUARDA un reporte NUEVO; el formulario, los campos, el formato del reporte y lo demás siguen igual.
+//  · Número: contador monhaco/lastCorrelativo_RC con transacción: la base le da un número distinto a cada teléfono aunque guarden
+//    al mismo tiempo. La primera vez arranca del RC más alto que ya existe (los reportes de antes no cambian de número).
+//  · El reporte se crea en monhaco/cobros/<id> sin pisar otro reporte. La id y el número se recuerdan mientras el formulario siga
+//    abierto: si se cae la señal y se vuelve a tocar «Guardar», se usa el mismo número y el mismo reporte (no se duplica).
+//  · Doble toque: mientras guarda, el botón dice «Guardando…» y no hace nada más.
+//  · Sin señal o error: aviso claro y el formulario queda abierto con lo escrito.
+//  · Editar un reporte que ya existe: igual que antes.
+(function(){
+  if(typeof window.rcGuardar !== 'function' || window._rcGuardadoSeguro) return;
+  window._rcGuardadoSeguro = true;
+  var ses = null, guardando = false;   // ses = { id, numero, prom, fecha, ts } del reporte nuevo del formulario abierto
+  function espera(){ return window.__rcEspera || 12000; }   // (las pruebas lo acortan)
+  function db(){ return window._fbDB; }
+  function num(c){ var m = /(\d+)\s*$/.exec(String(c || '')); return m ? parseInt(m[1], 10) : 0; }
+  function conTiempo(p, ms){ return new Promise(function(ok, mal){ var t = setTimeout(function(){ mal(new Error('sin-senal')); }, ms); p.then(function(v){ clearTimeout(t); ok(v); }, function(e){ clearTimeout(t); mal(e); }); }); }
+  function maxLocal(){ var mx = 0; _rcLista().forEach(function(r){ var v = num(r.correlativo); if(v > mx) mx = v; }); return mx; }
+  // número nuevo por transacción en el contador: nunca baja y arranca del RC más alto que se conoce
+  function reservar(){
+    var base = maxLocal();
+    return db().ref('monhaco/cobros').once('value').then(function(s){ var v = s.val() || {};
+        Object.keys(v).forEach(function(k){ var n = num(v[k] && v[k].correlativo); if(n > base) base = n; }); }, function(){})
+      .then(function(){ return db().ref('monhaco/lastCorrelativo_RC').transaction(function(c){ c = parseInt(c, 10) || 0; return Math.max(c, base) + 1; }); })
+      .then(function(res){ var n = res && res.committed ? parseInt(res.snapshot.val(), 10) : 0; if(!(n > 0)) throw new Error('la base no asignó el número'); return n; });
+  }
+  function numero(){
+    if(ses.numero) return Promise.resolve(ses.numero);
+    if(!ses.prom) ses.prom = (function intento(n){
+        // por si un teléfono con la versión anterior ya usó ese número: se pide otro
+        return reservar().then(function(x){ var usado = _rcLista().some(function(r){ return r && r.id !== ses.id && num(r.correlativo) === x; }); return usado && n < 5 ? intento(n + 1) : x; });
+      })(0).then(function(x){ if(ses) ses.numero = x; return x; }, function(e){ if(ses) ses.prom = null; throw e; });
+    return conTiempo(ses.prom, espera());   // si se acaba el tiempo, la reserva sigue y el reintento la usa
+  }
+  // crea el reporte sin pisar otro: si en esa id ya hay un reporte con OTRO número, no se escribe
+  function crear(r){
+    var copia = {}; for(var k in r){ if(k !== 'fotos') copia[k] = r[k]; }
+    return db().ref('monhaco/cobros/' + r.id).transaction(function(cur){
+      if(cur && cur.correlativo && cur.correlativo !== copia.correlativo) return;
+      return copia;
+    }).then(function(res){ if(!res || !res.committed) throw new Error('ya hay otro reporte con esa clave'); });
+  }
+  function boton(si){
+    var b = document.querySelector('#rc-form-overlay button[onclick="rcGuardar()"]'); if(!b) return;
+    if(si){ b.setAttribute('data-txt', b.innerHTML); b.disabled = true; b.style.opacity = '.7'; b.innerHTML = '⏳ Guardando…'; }
+    else { b.disabled = false; b.style.opacity = ''; if(b.getAttribute('data-txt')) b.innerHTML = b.getAttribute('data-txt'); }
+  }
+  var guardar0 = window.rcGuardar, abrir0 = window.rcAbrirForm;
+  window.rcAbrirForm = function(editId){ if(!editId && !guardando) ses = null; return abrir0.apply(this, arguments); };
+  window.rcGuardar = function(){
+    if(_rcEditando) return guardar0.apply(this, arguments);   // editar: igual que antes
+    if(guardando) return;   // doble toque
+    var val = function(id){ var el = document.getElementById(id); return el ? el.value.trim() : ''; };
+    if(typeof window._rcValidarListas === 'function'){ var _ev = window._rcValidarListas(); if(_ev){ alert(_ev); return; } }   // nombres de lista
+    var equipo = val('rc-equipo'), cliente = val('rc-cliente'), causa = val('rc-causa');
+    if(!equipo){ toast('Falta el equipo', true); return; }
+    if(!cliente){ toast('Falta el cliente responsable', true); return; }
+    if(!causa){ toast('Describe el daño y la causa', true); return; }
+    if(!db()){ alert('⚠️ Todavía no hay conexión con la base. El reporte no se guardó; espera unos segundos y vuelve a tocar «Guardar reporte».'); return; }
+    if(!ses) ses = { id: 'rc_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6), numero: 0, prom: null, fecha: new Date().toISOString().slice(0, 10), ts: Date.now() };
+    var s = ses; guardando = true; boton(true);
+    numero().then(function(n){
+      var r = { id: s.id, correlativo: 'RC-' + String(n).padStart(4, '0'), fecha: s.fecha, estado: 'Pendiente de cobro', ts: s.ts };
+      r.equipoTxt = equipo; r.cliente = cliente; r.fechaDano = val('rc-fecha'); r.causa = causa; r.tecnico = val('rc-tecnico');
+      r.ordenId = val('rc-orden-id'); r.ordenCorrelativo = val('rc-orden-corr'); r.ordenTipo = val('rc-orden-tipo');
+      r.firma = _rcFirmaTmp || ''; r.firmaTaller = _rcFirmaTallerTmp || '';
+      r.fotos = _rcFotosTmp.slice(); r.nFotos = r.fotos.length;
+      return conTiempo(crear(r), espera()).then(function(){ return r; });
+    }).then(function(r){
+      if(!DB.cobros || Array.isArray(DB.cobros)) DB.cobros = {};
+      DB.cobros[r.id] = r;
+      _rcPersistirFotos(r);
+      if(ses === s) ses = null;
+      var ov = document.getElementById('rc-form-overlay'); if(ov) ov.remove();
+      renderCobros(_HC_RC_CONT);
+      toast('Reporte ' + r.correlativo + ' guardado ✓');
+      rcVer(r.id);   // abrirlo de una vez para agregar las fotos del daño
+    }).catch(function(e){
+      var sin = e && e.message === 'sin-senal';
+      alert(sin ? '⚠️ Sin conexión: el reporte TODAVÍA NO se guardó.\n\nNo cierres esta ventana. Cuando tengas señal, vuelve a tocar «Guardar reporte»: se usará el mismo número, sin duplicarlo.'
+        : '⚠️ No se pudo guardar el reporte (' + ((e && e.message) || e) + ').\n\nNo se creó ningún reporte. Vuelve a tocar «Guardar reporte».');
+    }).then(function(){ guardando = false; boton(false); });
+  };
+})();
+</script>
 </body>
 </html>
