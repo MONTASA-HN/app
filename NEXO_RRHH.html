@@ -52,7 +52,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='017b5052abab';
+  var APP_VERSION='c6b2b7a077e6';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1301,6 +1301,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var raiz = ui.plan.raiz, p = D[raiz].planillas[ui.plan.id];
     if(!p){ c.innerHTML = '<div class="acc" style="margin:0 0 10px"><button class="bt" data-a="pl-volver">← Planillas</button></div><div class="card" style="text-align:center;color:#667085">⏳ Abriendo la planilla…</div>'; return; }   // recién creada: llega en un momento
     var ed = p.estado !== 'cerrada' && permisoRol !== 'planilla', ci = colsI(raiz, p), cd = colsD(raiz, p), filas = filasOrden(p), rs = resumenPlan(raiz, p);
+    if(ed) setTimeout(function(){ sincVac(raiz, p); }, 0);   // (2026-11-30) vacaciones y permisos con goce → comentario automático
     var th = 'padding:6px 5px;background:#dce6f1;color:#1f3864;font-size:11px;border:1px solid #c5d2e3;white-space:nowrap;position:sticky;top:0';
     var td = 'padding:2px 3px;border:1px solid #e1e6ee;font-size:12px;white-space:nowrap';
     var inp = function(f, k){ var val = f[k] == null ? 0 : f[k];
@@ -1315,7 +1316,8 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       cuerpo += '<tr><td style="' + td + '">' + esc(f.codigo) + '</td><td class="pl-fijo" style="' + td + ';font-weight:700;color:#1f3864;white-space:normal;min-width:170px">' + esc(f.nombre) + '</td>'
         + cols.map(function(k){ return '<td style="' + td + (k[0] === '_' ? ';text-align:right;font-weight:800;background:#f8fafd' : '') + '" ' + (k[0] === '_' ? 'data-pt="' + esc(f.empId) + '|' + k + '"' : '') + '>' + (k === '_dev' ? mon(t.dev) : k === '_ded' ? mon(t.ded) : k === '_neto' ? mon(t.neto) : inp(f, k)) + '</td>'; }).join('')
         + '<td style="' + td + ';white-space:normal;min-width:230px">' + (ed ? '<input data-pcom="' + esc(f.empId) + '" value="' + esc(f.comentario || '') + '" placeholder="Comentario…" style="width:100%;box-sizing:border-box;padding:5px 6px;border:1px solid #d6dde8;border-radius:5px;font-size:12px">' : esc(f.comentario || ''))
-          + ((f.notasAuto || []).length ? '<div style="font-size:11px;color:#5b6472;margin-top:2px">' + f.notasAuto.map(esc).join('<br>') + (ed ? ' <a href="#" data-a="pl-nota-x" data-e="' + esc(f.empId) + '" style="color:#b42318">quitar</a>' : '') + '</div>' : '') + '</td>'
+          + ((f.notasAuto || []).length ? '<div style="font-size:11px;color:#5b6472;margin-top:2px">' + f.notasAuto.map(esc).join('<br>') + (ed ? ' <a href="#" data-a="pl-nota-x" data-e="' + esc(f.empId) + '" style="color:#b42318">quitar</a>' : '') + '</div>' : '')
+          + (notasVacVer(f).length ? '<div style="font-size:11px;color:#5b6472;margin-top:2px" title="Automático: acciones de personal de esta quincena">🏖 ' + notasVacVer(f).map(esc).join('<br>') + '</div>' : '') + '</td>'
         + '<td style="' + td + '"><button class="bt" data-a="pl-comp" data-e="' + esc(f.empId) + '" title="Comprobante de pago" style="padding:4px 7px">📄</button>' + (ed ? '<button class="bt br" data-a="pl-quitar" data-e="' + esc(f.empId) + '" title="Quitar de esta planilla" style="padding:4px 7px;margin-left:3px">✕</button>' : '') + '</td></tr>';
     });
     cuerpo += cierraSub();
@@ -1398,34 +1400,53 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'pl-correos') return enviarCorreos(raiz, p);
   }
   function cargarXLSX(){ return window.XLSX ? Promise.resolve() : cargar('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js', function(){ return !!window.XLSX; }); }
+  // (2026-11-30, Elia) Excel de la planilla con formato (títulos combinados y centrados, negritas, Calibri 12) con xlsx-js-style,
+  // guardado en _XLSXS para no pisar el XLSX simple que usan las demás partes. Sin conexión a esa librería: sale como antes (sin formato).
+  function cargarXLSXEstilos(){ if(window._XLSXS) return Promise.resolve(); return new Promise(function(res, rej){ var prev = window.XLSX, s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js'; s.onload = function(){ window._XLSXS = window.XLSX; window.XLSX = prev; res(); }; s.onerror = function(){ rej(new Error('sin conexión')); }; document.head.appendChild(s); }); }
+  function libPlanillaXLSX(){ return cargarXLSXEstilos().then(function(){ return window._XLSXS; }, function(){ return cargarXLSX().then(function(){ return window.XLSX; }); }); }
+  // tipos[i] de cada fila: 'tit' (combinada, centrada, negrita) · 'cab' (negrita) · 'sub' / 'tot' (negrita desde la columna «neg») · '' normal
+  function estiloHoja(X, ws, tipos, ncol, neg){
+    if(!X || X !== window._XLSXS || !ws['!ref']) return;
+    var rg = X.utils.decode_range(ws['!ref']), r, c, t, ad, cel;
+    for(r = rg.s.r; r <= rg.e.r; r++){ t = tipos[r] || '';
+      for(c = 0; c <= Math.max(rg.e.c, ncol - 1); c++){ ad = X.utils.encode_cell({ r: r, c: c }); cel = ws[ad];
+        if(!cel){ if(t !== 'tit') continue; cel = ws[ad] = { t: 's', v: '' }; }
+        cel.s = { font: { name: 'Calibri', sz: 12, bold: t === 'tit' || t === 'cab' || ((t === 'sub' || t === 'tot') && c >= neg) } };
+        if(t === 'tit') cel.s.alignment = { horizontal: 'center' }; if(cel.z) cel.s.numFmt = cel.z; } }
+    if(ncol - 1 > rg.e.c){ rg.e.c = ncol - 1; ws['!ref'] = X.utils.encode_range(rg); }
+    ws['!merges'] = (ws['!merges'] || []).concat(tipos.map(function(x, i){ return x === 'tit' ? { s: { r: i, c: 0 }, e: { r: i, c: ncol - 1 } } : null; }).filter(Boolean));
+  }
   // Excel con el mismo orden del formato: hoja por empresa (departamentos, subtotales, total, firmas y notas) + RESUMEN
   function excelPlanilla(lst, nombre){
-    cargarXLSX().then(function(){
+    libPlanillaXLSX().then(function(XLSX){
       var wb = XLSX.utils.book_new(), resumen = [['Resumen de planillas'], [lst[0] ? titPlan(lst[0].p).replace('PLANILLA', 'Quincena') : ''], [], ['Empresa', '# Colaboradores', 'Planilla', 'Comisiones', 'Bonos', 'Horas Extras', 'Total a Pagar']];
       var T = [0, 0, 0, 0, 0, 0];
       lst.forEach(function(x){
         var raiz = x.r, p = x.p, cols = colsI(raiz, p).concat(['_dev'], colsD(raiz, p), ['_ded', '_neto']), nomC = function(k){ return { _dev: 'Total Devengado', _ded: 'Total Deducciones', _neto: 'Neto a Pagar' }[k] || NOMCOL[k]; };
-        var A = [[p.titulo || titPlan(p)], [cfg(raiz).razon], [], ['Código', 'Nombres'].concat(cols.map(nomC), ['Comentarios'])], dep = null, sub = null;
+        var A = [[p.titulo || titPlan(p)], [cfg(raiz).razon], [], ['Código', 'Nombres'].concat(cols.map(nomC), ['Comentarios'])], dep = null, sub = null, tipos = ['tit', 'tit', '', 'cab'];
         var valor = function(f, k){ var t = totFila(raiz, f); return k === '_dev' ? t.dev : k === '_ded' ? t.ded : k === '_neto' ? t.neto : r2(f[k]); };
-        var cerrar = function(){ if(sub){ A.push(['', 'Subtotal ' + (dep || 'Sin departamento')].concat(cols.map(function(k){ return k === 'dias' ? '' : r2(sub[k]); }))); } };
+        var cerrar = function(){ if(sub){ tipos[A.length] = 'sub'; A.push(['', 'Subtotal ' + (dep || 'Sin departamento')].concat(cols.map(function(k){ return k === 'dias' ? '' : r2(sub[k]); }))); } };
         filasOrden(p).forEach(function(f){ if(sub === null || f.depto !== dep){ cerrar(); dep = f.depto; sub = {}; cols.forEach(function(k){ sub[k] = 0; }); A.push(['', dep || 'Sin departamento']); }
           A.push([f.codigo, f.nombre].concat(cols.map(function(k){ var vv = valor(f, k); sub[k] += k === 'dias' ? 0 : vv; return vv; }), [comentariosFila(f)])); });
         cerrar(); var rs = resumenPlan(raiz, p);
-        A.push([]); A.push(['', 'Total General · ' + rs.n].concat(cols.map(function(k){ return k === 'dias' ? '' : r2(filasOrden(p).reduce(function(s, f){ return s + valor(f, k); }, 0)); })));
+        A.push([]); tipos[A.length] = 'tot'; A.push(['', 'Total General · ' + rs.n].concat(cols.map(function(k){ return k === 'dias' ? '' : r2(filasOrden(p).reduce(function(s, f){ return s + valor(f, k); }, 0)); })));
         var fi = p.firmas || {}; A.push([]); A.push(['Elaborado por:', fi.elaborado || '']); A.push(['Revisado por:', fi.revisado || '']); A.push(['Aprobado por:', fi.aprobado || '']); A.push([]); A.push(['NOTAS']);
         String(p.notas || '').split('\n').filter(function(l){ return l.trim(); }).forEach(function(l){ A.push([l]); });
         var ws = XLSX.utils.aoa_to_sheet(A); fmtMiles(ws, 3);   // columna D en adelante (C = días)
-        ws['!cols'] = [{ wch: 10 }, { wch: 36 }].concat(cols.map(function(){ return { wch: 13 }; }));
+        ws['!cols'] = [{ wch: 10 }, { wch: 36 }].concat(cols.map(function(){ return { wch: 13 }; }), [{ wch: 33 }]);
+        estiloHoja(XLSX, ws, tipos, cols.length + 3, 1);
         XLSX.utils.book_append_sheet(wb, ws, nomEmp(raiz).slice(0, 30));
         resumen.push([nomEmp(raiz), rs.n, rs.planilla, rs.com, rs.bon, rs.he, rs.neto]); [rs.n, rs.planilla, rs.com, rs.bon, rs.he, rs.neto].forEach(function(n, i){ T[i] += n; });
       });
       resumen.push(['Total'].concat(T.map(r2)));
       var wr = XLSX.utils.aoa_to_sheet(resumen); fmtMiles(wr, 2); wr['!cols'] = [{ wch: 16 }, { wch: 15 }, { wch: 15 }, { wch: 14 }, { wch: 12 }, { wch: 14 }, { wch: 15 }];
+      var tr = ['tit', 'tit', '', 'cab']; tr[resumen.length - 1] = 'tot'; estiloHoja(XLSX, wr, tr, 7, 0);
       XLSX.utils.book_append_sheet(wb, wr, 'RESUMEN'); wb.SheetNames.unshift(wb.SheetNames.pop());
       XLSX.writeFile(wb, String(nombre).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx');
     }).catch(function(er){ aviso('No se pudo exportar: ' + er.message, true); });
   }
-  function fmtMiles(ws, desde){ Object.keys(ws).forEach(function(k){ if(k[0] === '!') return; var c = ws[k]; if(c.t === 'n' && XLSX.utils.decode_cell(k).c >= desde) c.z = '#,##0.00'; }); }
+  function fmtMiles(ws, desde){ var U = (window.XLSX || window._XLSXS).utils; Object.keys(ws).forEach(function(k){ if(k[0] === '!') return; var c = ws[k]; if(c.t === 'n' && U.decode_cell(k).c >= desde) c.z = '#,##0.00'; }); }
   function libroPeriodo(){
     var per = {}; raices().forEach(function(r){ planillas(r).forEach(function(p){ (per[p.periodo] = per[p.periodo] || []).push({ r: r, p: p }); }); });
     var ks = Object.keys(per).sort().reverse(); if(!ks.length){ alert('No hay planillas.'); return; }
@@ -1929,7 +1950,25 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     }, '✓ Aplicar a la planilla');
     w.querySelector('.rh-w').style.maxWidth = '720px';
   }
-  function comentariosFila(f){ return [f.comentario || ''].concat(f.notasAuto || []).filter(function(t){ return String(t).trim(); }).join(' · '); }
+  // (2026-11-30, Elia: «no hala las vacaciones en la planilla, ni en el comentario sale»; Miguel: automático en el comentario)
+  // Vacaciones y permisos CON goce de la quincena (acciones de personal) → comentario automático de la fila (filas/<id>/notasVac). NO cambian montos.
+  // Se sincroniza solo en planillas en borrador abiertas por RRHH (si se anula la acción, el comentario se quita); las cerradas guardan lo último.
+  // Incapacidades y permisos SIN goce siguen con «🧾 Novedades» (cambian dinero). Mismo texto que Novedades: si ya está en notasAuto no se repite.
+  function notasVacFila(raiz, p, f){ var rf = f.raizFicha || raiz;
+    return accionesQuincena(rf, f.empId, rangoQuincena(p)).filter(function(x){ return x.vac || !x.sinGoce; })
+      .map(function(x){ return (x.vac ? 'Vacaciones ' : 'Permiso con goce (' + String(x.a.motivo || '').toLowerCase() + ') ') + fCorta(x.a.desde) + (x.a.hasta && x.a.hasta !== x.a.desde ? '–' + fCorta(x.a.hasta) : '') + ' (' + x.dias + ' d)'; }); }
+  function vacListo(rf){ var d = D[rf] || {}, sa = d._sinAcceso || {}; return !!(d._ok && d._ok.acciones && d._ok.colaboradores && !sa.acciones && !sa.colaboradores); }
+  var _vacSinc = {};
+  function sincVac(raiz, p){
+    if(!p || p.estado === 'cerrada' || p.historica || permisoRol === 'planilla' || esDecimo(p)) return;
+    var up = {}, n = 0;
+    lista(p.filas).forEach(function(f){ var rf = f.raizFicha || raiz; if(!f.empId || !vacListo(rf)) return; var nv = notasVacFila(raiz, p, f);
+      if(JSON.stringify(nv) !== JSON.stringify(f.notasVac || [])){ up['filas/' + f.empId + '/notasVac'] = nv.length ? nv : null; n++; } });
+    var k = raiz + '|' + p.id, firma = JSON.stringify(up); if(!n || _vacSinc[k] === firma) return; _vacSinc[k] = firma;
+    db().ref('rrhh/' + raiz + '/planillas/' + p.id).update(up).catch(function(){ _vacSinc[k] = null; });
+  }
+  function notasVacVer(f){ var na = f.notasAuto || []; return (f.notasVac || []).filter(function(t){ return na.indexOf(t) < 0; }); }
+  function comentariosFila(f){ return [f.comentario || ''].concat(f.notasAuto || [], notasVacVer(f)).filter(function(t){ return String(t).trim(); }).join(' · '); }
 
   var _pintarFicha0 = pintarFicha;
   pintarFicha = function(c){ _pintarFicha0(c); if(!ui.ficha) return; var rf = ui.ficha.raiz, e = D[rf].empleados[ui.ficha.id]; if(!e || (D[rf]._sinAcceso || {}).incapacidades) return;
