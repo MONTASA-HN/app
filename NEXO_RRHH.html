@@ -52,7 +52,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='2ae9aefd8a8b';
+  var APP_VERSION='508b82291d57';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1536,7 +1536,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   // Archivo de pago para el banco (una por empresa), columnas del archivo que usa RRHH
   function archivoBanco(raiz, p){
     var c = D[raiz].config || {};
-    cargarXLSX().then(function(){
+    libPlanillaXLSX().then(function(XLSX){   // (2026-11-30, Elia) con la librería de formato para el color del título (sin ella sale como antes)
       var desc = 'PAGO ' + (p.titulo || titPlan(p)).replace('PLANILLA ', 'PLANILLA ');
       var A = [['Referencia', 'Nombre del beneficiario', 'Identidad', 'Monto', 'Cuenta de crédito', 'Banco', 'Tipo de cuenta', 'Departamento', 'Municipio', 'Dirección', 'Celular', 'Correo', 'Descripción']];
       var n = 0, sinCta = [];
@@ -1544,6 +1544,8 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         var fe = (D[f.raizFicha || raiz] || {}).empleados; fe = fe && fe[f.empId];   // (2026-11-30, Elia) municipio y dirección: los de la ficha de hoy
         A.push([n, String(f.nombre).toUpperCase(), String(f.identidad || '').replace(/\D/g, ''), t.neto, String(f.cuenta || ''), f.banco || '', (f.tipoCuenta || 'Ahorros').toUpperCase(), c.bancoDepto || 'CORTES', String((fe && fe.municipio) || f.municipio || c.bancoMunicipio || 'SAN PEDRO SULA').toUpperCase(), (fe && fe.direccion) || f.direccion || '', String(f.telefono || '').replace(/\D/g, ''), f.correo || '', desc]); });
       var ws = XLSX.utils.aoa_to_sheet(A); ws['!cols'] = [8, 34, 16, 12, 18, 16, 12, 12, 16, 30, 12, 26, 34].map(function(w){ return { wch: w }; });
+      // (2026-11-30, Elia) fila de títulos en rojo oscuro (#C00000) con letra blanca, como su archivo; los datos no cambian
+      if(XLSX === window._XLSXS) A[0].forEach(function(t, i){ var ce = ws[XLSX.utils.encode_cell({ r: 0, c: i })]; if(ce) ce.s = { fill: { patternType: 'solid', fgColor: { rgb: 'C00000' } }, font: { name: 'Calibri', sz: 11, color: { rgb: 'FFFFFF' } } }; });
       var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pago'); XLSX.writeFile(wb, ('Banco_' + nomEmp(raiz) + '_' + (p.titulo || p.periodo)).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx');
       if(sinCta.length) alert('⚠️ Sin número de cuenta en la ficha:\n• ' + sinCta.join('\n• ') + '\n\nComplétalas y usa «🔄 Actualizar datos de fichas».');
     }).catch(function(er){ aviso('No se pudo generar: ' + er.message, true); });
