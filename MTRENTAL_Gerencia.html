@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='f2f286d6e7a1';
+  var APP_VERSION='7c1c2cea2320';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -18871,11 +18871,76 @@ async function _mantCompartirAviso(equipoId){
   function horDe(p){ return p.horario || HOR_GEN; }
   function horarioDe(r, id){ var h = (st.horarios[r] || {})[id]; return h && h.lv ? h : null; }
   function calc(p, per){ return NXHE.persona(p.registros || [], horDe(p), feriados(per)); }
-  function guardarBorrador(){ try{ if(st.ed) localStorage.setItem(KB, JSON.stringify(st.ed)); else localStorage.removeItem(KB); }catch(e){} }
-  function leerBorrador(){ try{ return JSON.parse(localStorage.getItem(KB) || 'null'); }catch(e){ return null; } }
+  // ══ (2026-12-01, Miguel) BORRADORES A PRUEBA DE PÉRDIDAS ══ (ese día un «Cancelar» dejó vacío un reporte de 8 personas y 35 días; se
+  // recuperó de los archivos de Chrome). Ahora:
+  //  · Un borrador POR QUINCENA (localStorage nx_heg_borrador_<periodo>): hacer el reporte de otra quincena ya no pisa el que estaba.
+  //  · Cancelar NUNCA borra: la pregunta es una ventana con botones claros; descartar lo escrito es un botón aparte y pide confirmar otra vez.
+  //  · Copias automáticas (nx_heg_respaldos, las últimas 20): una cada 3 min mientras se escribe y SIEMPRE antes de descartar, reemplazar,
+  //    vaciar o mandar a la base un borrador → «♻️ Recuperar un borrador anterior» en la pantalla de Horas extras.
+  //  · El borrador viejo (una sola llave nx_heg_borrador) se pasa solo a la forma nueva.
+  var KR = 'nx_heg_respaldos', MAXR = 20, CADA = 3 * 60 * 1000, ultR = null;
+  function kb(per){ return KB + '_' + per; }
+  function lsLeer(k){ try{ return JSON.parse(localStorage.getItem(k) || 'null'); }catch(e){ return null; } }
+  function lsPoner(k, v){ try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } }
+  function conDatos(b){ return !!(b && b.per && b.personas && typeof b.personas === 'object' && Object.keys(b.personas).length); }
+  function cuantos(b){ var n = 0; Object.keys((b && b.personas) || {}).forEach(function(k){ n += usados(b.personas[k] || {}).length; }); return n; }
+  function resumenB(b){ var n = Object.keys(b.personas || {}).length, d = cuantos(b); return n + ' persona' + (n === 1 ? '' : 's') + ' y ' + d + ' día' + (d === 1 ? '' : 's') + ' con horas'; }
+  function respaldos(){ var r = lsLeer(KR); return Array.isArray(r) ? r.filter(function(x){ return x && conDatos(x.datos); }) : []; }
+  function ultimaCopia(per){ if(!ultR){ ultR = {}; respaldos().forEach(function(x){ ultR[x.per] = Math.max(ultR[x.per] || 0, x.ts || 0); }); } return ultR[per] || 0; }
+  function respaldar(b, motivo){   // guarda una copia del borrador (si no hay lugar, se sueltan las más viejas)
+    if(!conDatos(b)) return; var r = respaldos(), txt = JSON.stringify(b.personas), i;
+    for(i = r.length - 1; i >= 0; i--) if(r[i].per === b.per){ if(JSON.stringify(r[i].datos.personas) === txt) return; break; }   // la última copia ya es igual
+    r.push({ ts: Date.now(), per: b.per, motivo: motivo || '', datos: JSON.parse(JSON.stringify(b)) });
+    while(r.length > MAXR) r.shift();
+    while(r.length && !lsPoner(KR, r)) r.shift();
+    if(!ultR) ultimaCopia(b.per); ultR[b.per] = Date.now();
+  }
+  function ponerConLugar(k, v){ if(lsPoner(k, v)) return true;   // el borrador va primero: si no cabe, se sueltan copias viejas
+    var r = respaldos(); while(r.length){ r.shift(); lsPoner(KR, r); if(lsPoner(k, v)) return true; } return false; }
+  function guardarBorrador(){
+    if(!st.ed || !st.ed.per) return; var b = st.ed, ya = lsLeer(kb(b.per));
+    if(conDatos(ya) && !conDatos(b)) respaldar(ya, 'antes de quedar vacío');
+    b.ts = Date.now();
+    if(!ponerConLugar(kb(b.per), b)) avisar('⚠️ Este equipo ya no tiene espacio para guardar el borrador. Guarda el reporte para Nexo RRHH.', true);
+    if(conDatos(b) && Date.now() - ultimaCopia(b.per) >= CADA) respaldar(b, 'copia automática');
+  }
+  function leerBorrador(per){ var b = lsLeer(kb(per)); return conDatos(b) && b.per === per ? b : null; }
+  function borrarBorrador(per, motivo){ respaldar(lsLeer(kb(per)), motivo); try{ localStorage.removeItem(kb(per)); }catch(e){} }
+  function borradores(){ var out = [];
+    try{ for(var i = 0; i < localStorage.length; i++){ var k = localStorage.key(i), m = /^nx_heg_borrador_(\d{4}-\d{2}-[12])$/.exec(k || ''); if(m){ var b = leerBorrador(m[1]); if(b) out.push(b); } } }catch(e){}
+    return out.sort(function(a, b){ return a.per < b.per ? 1 : a.per > b.per ? -1 : 0; }); }
+  function migrar(){   // la llave vieja (un solo borrador) pasa a la de su quincena; nunca se pierde: lo que no queda como borrador queda como copia
+    var v = lsLeer(KB); if(!v) return;
+    if(conDatos(v)){ var ya = leerBorrador(v.per); respaldar(v, 'borrador de la versión anterior de NEXO');
+      if(!ya || cuantos(v) > cuantos(ya) || (cuantos(v) === cuantos(ya) && Object.keys(v.personas).length > Object.keys(ya.personas).length)){ if(ya) respaldar(ya, 'reemplazado por el de la versión anterior'); if(!ponerConLugar(kb(v.per), v)) return; } }
+    try{ localStorage.removeItem(KB); }catch(e){}
+  }
+  function dialogo(titulo, textoHTML, bts){   // ventana propia (Chrome puede silenciar los confirm(); Cancelar/Esc/tocar afuera no hacen nada)
+    var viejo = document.getElementById('heg-dlg'); if(viejo) viejo.remove();
+    var w = document.createElement('div'); w.id = 'heg-dlg';
+    w.style.cssText = 'position:fixed;inset:0;z-index:10060;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    w.innerHTML = '<div role="dialog" aria-modal="true" style="background:var(--surface,#fff);border-radius:14px;max-width:460px;width:100%;padding:18px;color:var(--text);box-shadow:0 12px 32px rgba(0,0,0,.25)"><div style="font-weight:800;font-size:16px;margin-bottom:6px">' + esc(titulo) + '</div>'
+      + '<div style="font-size:13.5px;color:var(--text2);margin-bottom:14px;line-height:1.45">' + textoHTML + '</div><div style="display:flex;flex-direction:column;gap:8px">'
+      + bts.map(function(b, i){ return '<button type="button" data-i="' + i + '" style="padding:11px 14px;border-radius:9px;font-size:14px;font-weight:700;cursor:pointer;text-align:center;' + (b.p ? 'border:none;background:var(--accent);color:#fff' : b.peligro ? 'border:1px solid #f3b8b2;background:var(--surface,#fff);color:#b42318' : 'border:1px solid var(--border2);background:var(--surface,#fff);color:var(--text)') + '">' + esc(b.t) + '</button>'; }).join('') + '</div></div>';
+    var cerrar = function(){ w.remove(); document.removeEventListener('keydown', tecla, true); };
+    var tecla = function(ev){ if(ev.key === 'Escape'){ ev.preventDefault(); cerrar(); } };
+    w.addEventListener('click', function(ev){ var b = ev.target.closest('button[data-i]'); if(!b){ if(ev.target === w) cerrar(); return; } cerrar(); var f = bts[+b.getAttribute('data-i')].f; if(f) f(); });
+    document.addEventListener('keydown', tecla, true);
+    document.body.appendChild(w); var p = w.querySelector('button'); if(p) p.focus();
+  }
+  function cargar(b){ st.ed = b; Object.keys(b.personas).forEach(function(k){ completar(b.personas[k], b.per); }); pintar(); window.scrollTo(0, 0); }
   function abrir(per, desdeGuardado){
-    var b = leerBorrador();
-    if(b && b.per === per && b.personas && Object.keys(b.personas).length && confirm('Tienes un reporte SIN GUARDAR de ' + tit(per).toLowerCase() + ' en este equipo.\n\n¿Seguir con él? (Cancelar = empezar desde lo guardado)')){ st.ed = b; Object.keys(b.personas).forEach(function(k){ completar(b.personas[k], per); }); pintar(); window.scrollTo(0, 0); return; }
+    var b = leerBorrador(per);
+    if(b){ var det = st.detalle[per], hayG = !!(desdeGuardado && det && det.personas);
+      return dialogo('📝 Tienes un reporte SIN GUARDAR ' + tit(per).toLowerCase(), 'En este equipo hay <b>' + esc(resumenB(b)) + '</b> escritos' + (b.ts ? ' (último cambio: ' + esc(cuando(b.ts)) + ')' : '') + ' que todavía no se han mandado a Nexo RRHH.',
+        [{ t: '▶ Seguir con lo que escribí', p: 1, f: function(){ cargar(b); } },
+         { t: hayG ? 'Descartar lo escrito y abrir lo guardado' : 'Descartar lo escrito y empezar de cero', peligro: 1, f: function(){
+             if(!confirm('¿Seguro que quieres descartar lo escrito (' + resumenB(b) + ')?\n\nQueda una copia en «♻️ Recuperar un borrador anterior» por si acaso.')) return;
+             borrarBorrador(per, hayG ? 'descartado para abrir lo guardado' : 'descartado para empezar de cero'); empezar(per, desdeGuardado); } },
+         { t: 'Cancelar (no cambia nada)' }]); }
+    empezar(per, desdeGuardado);
+  }
+  function empezar(per, desdeGuardado){
     var det = st.detalle[per], ya = st.indice[per];
     st.ed = { per: per, base: vivo(ya) ? (ya.v || ya.ts || 0) : 0, personas: {} };
     if(desdeGuardado && det && det.personas){ st.ed.personas = JSON.parse(JSON.stringify(det.personas));   // lo guardado entra minimizado y con todos los días
@@ -18940,7 +19005,7 @@ async function _mantCompartirAviso(equipoId){
     up['rrhh/horasExtrasGer/versiones/' + ed.per + '/' + ts] = Object.assign({}, meta, { personas: ps });
     up['rrhh/horasExtrasGer/detalle/' + ed.per] = { periodo: ed.per, personas: ps, ts: ts, v: ts, por: quien() };
     st.guardando = true; pintar();
-    db().ref().update(up).then(function(){ st.guardando = false; st.ed = null; guardarBorrador(); pintar(); avisar('⏱ Reporte guardado: ' + tit(meta.periodo).toLowerCase() + ' ✓ Nexo RRHH ya lo puede jalar.'); })
+    db().ref().update(up).then(function(){ st.guardando = false; if(st.ed === ed) st.ed = null; borrarBorrador(ed.per, 'mandado a Nexo RRHH (' + cuando(ts) + ')'); pintar(); avisar('⏱ Reporte guardado: ' + tit(meta.periodo).toLowerCase() + ' ✓ Nexo RRHH ya lo puede jalar.'); })
       .catch(function(er){ st.guardando = false; pintar(); avisar('No se guardó (sigue en este equipo, vuelve a intentar): ' + er.message, true); });
   }
   function eliminar(per){
@@ -19024,6 +19089,26 @@ async function _mantCompartirAviso(equipoId){
       + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" data-he="guardar" style="' + btn + '"' + (st.guardando ? ' disabled' : '') + '>' + (st.guardando ? 'Guardando…' : '💾 Guardar reporte para Nexo RRHH') + '</button><button type="button" data-he="cerrar" style="' + btn2 + ';padding:10px 14px">Cerrar</button></div></div></div>';
     return h;
   }
+  function pintarRespaldos(){   // (2026-12-01) copias de borradores guardadas en este equipo, la más nueva arriba
+    var card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px';
+    var btn2 = 'padding:6px 10px;border-radius:8px;border:1px solid var(--border2);background:var(--surface);color:var(--text);font-weight:600;font-size:12.5px;cursor:pointer;white-space:nowrap';
+    var rs = respaldos().slice().reverse();
+    return '<div style="' + card + '" id="heg-rec"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>♻️ Copias de borradores (en este equipo)</b><button type="button" data-he="recuperar-ver" style="' + btn2 + '">Cerrar</button></div>'
+      + '<div style="font-size:12px;color:var(--text2);margin:4px 0 8px">NEXO guarda una copia mientras escribes (cada 3 minutos) y siempre antes de descartar o reemplazar un borrador. Quedan las últimas ' + MAXR + '.</div>'
+      + (rs.length ? rs.map(function(x){ var ns = Object.keys(x.datos.personas).map(function(k){ return (x.datos.personas[k] || {}).nombre || ''; });
+          return '<div style="display:flex;justify-content:space-between;gap:8px;align-items:center;border-top:1px solid var(--border);padding:7px 0;font-size:13px"><span><b>' + esc(cuando(x.ts)) + '</b> · ' + esc(tit(x.per).toLowerCase()) + ' · ' + esc(resumenB(x.datos)) + (x.motivo ? ' · <span style="color:var(--text2)">' + esc(x.motivo) + '</span>' : '')
+            + '<br><span style="font-size:11.5px;color:var(--text2)">' + esc(ns.join(', ')) + '</span></span><button type="button" data-he="recuperar" data-ts="' + esc(x.ts) + '" style="' + btn2 + '">♻️ Recuperar</button></div>'; }).join('')
+        : '<div style="font-size:13px;color:var(--text2)">No hay copias.</div>') + '</div>';
+  }
+  function recuperar(ts){
+    var x = respaldos().filter(function(r){ return String(r.ts) === String(ts); })[0]; if(!x) return;
+    var ya = leerBorrador(x.per), igual = !!ya && JSON.stringify(ya.personas) === JSON.stringify(x.datos.personas);
+    dialogo('♻️ Recuperar la copia del ' + cuando(x.ts), 'Reporte de ' + esc(tit(x.per).toLowerCase()) + ' con <b>' + esc(resumenB(x.datos)) + '</b>. Pasa a ser tu borrador de esa quincena y se abre para que sigas.'
+      + (ya && !igual ? '<br><br>Lo que tienes ahora en ese borrador (' + esc(resumenB(ya)) + ') también queda como copia.' : ''),
+      [{ t: '♻️ Recuperar y abrir', p: 1, f: function(){ if(ya && !igual) respaldar(ya, 'reemplazado al recuperar una copia'); var d = JSON.parse(JSON.stringify(x.datos)); d.ts = Date.now();
+          if(!ponerConLugar(kb(d.per), d)){ avisar('No se pudo recuperar: este equipo no tiene espacio.', true); return; } st.verRec = false; cargar(d); avisar('♻️ Borrador recuperado'); } },
+       { t: 'Cancelar (no cambia nada)' }]);
+  }
   function pintarFeriados(){
     var y = new Date().getFullYear(), fer = NXHE.feriadosEfectivos([y, y + 1], st.feriados), ley = {}; [y, y + 1].forEach(function(a){ Object.assign(ley, NXHE.feriadosLey(a)); });
     var quitados = Object.keys(st.feriados).filter(function(f){ return st.feriados[f] === false && ley[f]; });
@@ -19065,10 +19150,12 @@ async function _mantCompartirAviso(equipoId){
         + tabla(r.filas) + (r.otras.length ? '<div style="font-size:12px;color:var(--text2);margin-top:6px">Se ignoran (empresa no reconocida): ' + esc(r.otras.join(', ')) + '.</div>' : '')
         + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"><button id="heg-guardar" style="' + btn + '" data-heg="guardar">💾 Guardar para Nexo RRHH</button><button style="' + btn2 + '" data-heg="cancelar">Cancelar</button></div></div>';
     } else {
-      var bor = leerBorrador();
+      migrar(); var bors = borradores(), nrs = respaldos().length;
       h += '<div style="' + card + '"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-size:13px;font-weight:600">Quincena trabajada:</span>' + sel('heg-per', quincenas()[1])
         + '<button style="' + btn + '" data-he="nuevo">➕ Hacer el reporte en NEXO</button><button style="' + btn2 + '" data-heg="subir">📤 Subir reporte (Excel)</button><button style="' + btn2 + '" data-he="feriados">📅 Feriados</button></div>'
-        + (bor && bor.per && bor.personas && Object.keys(bor.personas).length ? '<div style="font-size:12.5px;color:#b45309;margin-top:8px">📝 Tienes un reporte sin guardar de ' + esc(tit(bor.per).toLowerCase()) + '. <a href="#" data-he="seguir" data-p="' + esc(bor.per) + '" style="color:var(--accent);font-weight:700">Seguir con él</a></div>' : '') + '</div>';
+        + bors.map(function(bor){ return '<div style="font-size:12.5px;color:#b45309;margin-top:8px">📝 Tienes un reporte sin guardar ' + esc(tit(bor.per).toLowerCase()) + ' (' + esc(resumenB(bor)) + '). <a href="#" data-he="seguir" data-p="' + esc(bor.per) + '" style="color:var(--accent);font-weight:700">Seguir con él</a></div>'; }).join('')
+        + (nrs ? '<div style="font-size:12.5px;margin-top:8px"><a href="#" data-he="recuperar-ver" style="color:var(--text2)">♻️ Recuperar un borrador anterior (' + nrs + ' copia' + (nrs === 1 ? '' : 's') + ' en este equipo)</a></div>' : '') + '</div>';
+      if(st.verRec) h += pintarRespaldos();
       if(st.verFer) h += pintarFeriados();
     }
     var ks = Object.keys(st.indice).sort().reverse();
@@ -19094,10 +19181,13 @@ async function _mantCompartirAviso(equipoId){
     if(a === 'bajar'){ ev.preventDefault(); ev.stopPropagation(); return descargar(b.getAttribute('data-p'), b.getAttribute('data-d')); } });
   document.addEventListener('click', function(ev){ var b = ev.target.closest('[data-he]'); if(!b || !document.getElementById('heg-c') || !document.getElementById('heg-c').contains(b)) return; var a = b.getAttribute('data-he');
     if(a === 'nuevo'){ var per = (document.getElementById('heg-per') || {}).value || quincenas()[1];
+      if(leerBorrador(per)) return abrir(per, !!(vivo(st.indice[per]) && st.detalle[per]));   // (2026-12-01) hay algo escrito de esa quincena: se pregunta qué hacer (nunca se borra solo)
       if(vivo(st.indice[per]) && st.detalle[per]){ if(!confirm('Ya hay un reporte de ' + tit(per).toLowerCase() + '. Se abre para editarlo.')) return; return abrir(per, true); }
       if(vivo(st.indice[per]) && !confirm('Ya hay un reporte de ' + tit(per).toLowerCase() + ' (subido en Excel). Si haces uno en NEXO y lo guardas, lo reemplaza (el Excel queda en el historial). ¿Seguir?')) return;
       return abrir(per, false); }
-    if(a === 'seguir'){ ev.preventDefault(); return abrir(b.getAttribute('data-p'), true); }
+    if(a === 'seguir'){ ev.preventDefault(); var bs = leerBorrador(b.getAttribute('data-p')); if(bs) return cargar(bs); return abrir(b.getAttribute('data-p'), true); }   // (2026-12-01) «Seguir con él» abre directo, sin preguntas
+    if(a === 'recuperar-ver'){ ev.preventDefault(); st.verRec = !st.verRec; pintar(); if(st.verRec){ var rc = document.getElementById('heg-rec'); if(rc) rc.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); } return; }
+    if(a === 'recuperar'){ ev.preventDefault(); return recuperar(b.getAttribute('data-ts')); }
     if(a === 'editar'){ ev.preventDefault(); ev.stopPropagation(); return abrir(b.getAttribute('data-p'), true); }
     if(a === 'eliminar'){ ev.preventDefault(); ev.stopPropagation(); return eliminar(b.getAttribute('data-p')); }
     if(a === 'feriados'){ st.verFer = !st.verFer; return pintar(); }
@@ -19113,7 +19203,7 @@ async function _mantCompartirAviso(equipoId){
       avisar('✓ Persona guardada · ' + c1.total.total + ' h extra');   // (corto: en el teléfono el aviso no cabe)
       var sig = document.getElementById('heg-add-c'); if(sig) sig.scrollIntoView({ block: 'center', behavior: 'smooth' }); return; }
     if(a === 'abrir'){ var p2 = st.ed.personas[b.getAttribute('data-k')]; if(p2){ p2.listo = false; guardarBorrador(); pintar(); } return; }
-    if(a === 'quitar'){ var k = b.getAttribute('data-k'), pp = st.ed.personas[k]; if(pp && confirm('¿Quitar a ' + pp.nombre + ' de este reporte?')){ delete st.ed.personas[k]; guardarBorrador(); pintar(); } return; }
+    if(a === 'quitar'){ var k = b.getAttribute('data-k'), pp = st.ed.personas[k]; if(pp && confirm('¿Quitar a ' + pp.nombre + ' de este reporte?')){ respaldar(st.ed, 'antes de quitar a ' + pp.nombre); delete st.ed.personas[k]; guardarBorrador(); pintar(); } return; }
     if(a === 'guardar') return guardarNexo();
     if(a === 'cerrar'){ if(!confirm('¿Cerrar el reporte? Lo escrito sigue guardado en este equipo (lo puedes seguir después) pero NO va a Nexo RRHH hasta que lo guardes.')) return; st.ed = null; return pintar(); }
   });
@@ -19128,6 +19218,7 @@ async function _mantCompartirAviso(equipoId){
     guardarBorrador(); pintar(); });
   window._hegPintar = pintar;
   window._hegEstado = st;   // (para las pruebas)
+  try{ migrar(); }catch(e){}   // (2026-12-01) el borrador viejo pasa a su quincena apenas carga la app
 })();
 </script>
 <script>
