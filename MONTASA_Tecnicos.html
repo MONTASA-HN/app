@@ -352,7 +352,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='66b1343fb5db';
+  var APP_VERSION='be263659a316';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -9079,6 +9079,248 @@ function _spAbiertasDe(id){ return _spLigadasDe(id).filter(function(s){ return !
   document.addEventListener('click', function(e){ var t = e.target;
     if(t && t.closest){ if(t.closest('#nx-tec-mis')) contar('tocoMisOrdenes'); else if(t.closest('#nx-tec-mis-ov [data-i]')) contar('abrioOrdenDesdeMis'); } }, true);
   var k = 0, t = setInterval(function(){ anotar(); if(hecho || ++k > 60) clearInterval(t); }, 3000);
+})();
+</script>
+<script>
+// ══ NEXO · CIERRE DE MANTENIMIENTO CON CANDADO + ABIERTA DESDE LOGÍSTICA (2026-12-02, Miguel; pedido NX-COM-0006, partes 2-4) ══════════
+// Igual en MONTASA_Tecnicos.html y MONHACO_Tecnicos.html (la empresa sale del nombre del archivo). Solo AGREGA: no quita nada del cierre.
+//  1) CANDADO DE UN SOLO CIERRE (correctivo, preventivo, soldadura / pintura y cortinas de MONHACO): al tocar «Finalizar / Cerrar», ANTES
+//     del cierre de siempre se revisa la orden EN LA BASE. Si ya está cerrada, o alguien la está cerrando en este momento, avisa quién y no
+//     cambia nada. Si no, la aparta con una transacción (o.cerradoPor = {estado:'cerrando', …}: gana uno solo) y recién ahí corre el cierre
+//     de siempre (mismos requisitos, firma, vales, equipo). Si ese cierre no se completa (faltan datos, canceló), se suelta.
+//     Cerrar pide SEÑAL (Miguel, 2026-12-02); todo lo demás se sigue guardando sin señal como antes.
+//  2) QUIÉN: o.cerradoPor = {n, empId, raiz, uid, app ('Técnicos' | 'Logística'), ts, estado:'cerrada', tsCierre} y
+//     o.nxRegistro = {<empresa>_<ficha>: {n, empId, raiz, app, ts}} (quién guardó cambios en la orden; el último de cada persona).
+//  3) ABIERTA DESDE LOGÍSTICA (?nxdesde=logistica&nxorden=<pestaña>:<id>; la abre la carpeta «Apoyo Mantenimiento» de Logística en un marco
+//     encima de su app): muestra SOLO esa orden (su tarjeta de siempre) y solo la deja trabajar y cerrar a una persona ASIGNADA a la orden.
+//  Las horas no cambian de lugar: Productividad las sigue sacando de la orden (fechas + personas asignadas), que el cierre no toca.
+(function(){
+  if(window.__nxCandadoCierre) return; window.__nxCandadoCierre = 1;
+  var RAIZ = /MONHACO_Tecnicos/i.test(location.pathname) ? 'monhaco' : 'montasa';
+  var Q = {}; try{ new URLSearchParams(location.search).forEach(function(v, k){ Q[k] = v; }); }catch(e){}
+  var DESDE_LOG = Q.nxdesde === 'logistica', APP = DESDE_LOG ? 'Logística' : 'Técnicos';
+  var CL_P = 'nx_cierre_persona', CERRANDO_MAX = 10 * 60000;
+  var CAMPOS = ['tecnico', 'tecnicos', 'operador', 'operador2', 'operador3', 'operador4', 'operador5', 'motorista'];
+  var COL_DE = { correctivo: 'correctivos', preventivo: 'preventivos', soldadura: 'soldaduras', cortinas: 'cortinasReg' };
+  function cerrada(o){ return !!o && (o.cerrado === true || o.completado === true || o.estado === 'Completado' || o.estado === 'Cerrado'); }
+  function nombres(o){ var l = []; CAMPOS.forEach(function(k){ var v = o[k]; (Array.isArray(v) ? v : String(v || '').split(',')).forEach(function(s){ s = String(s || '').trim(); if(s && l.indexOf(s) < 0) l.push(s); }); }); return l; }
+  function aviso(t, mal){ try{ toast(t, !!mal); }catch(e){} }
+  function lista(col){ var v; try{ v = col === 'cortinasReg' ? DB.cortinas : DB[col]; }catch(e){ return []; } return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.keys(v).map(function(k){ return v[k]; }) : []); }
+  function orden(col, id){ return lista(col).find(function(o){ return o && o.id === id; }) || null; }
+  function repintar(col){ try{ if(col === 'correctivos') renderCorrectivos(); else if(col === 'preventivos') renderPreventivos(); else if(col === 'soldaduras') renderSoldaduras(); else if(col === 'cortinasReg') renderCortinas(); }catch(e){} }
+  function guardar(col, o){ try{ saveDB(); }catch(e){} if(col === 'cortinasReg' && o){ try{ _syncCortina(o); }catch(e){} } }
+  // ── persona de este teléfono (accesos/<uid>: empleadoId + empleadoEmpresa); se recuerda para cuando no hay señal ──
+  function persona(){
+    var a = window._nxAcceso || {}, r = a.registro, uid = a.uid || '';
+    if(r && r.estado === 'aprobado'){
+      var rr = r.registro || {}, nom = ((r.nombre || rr.nombre || '') + ' ' + (r.apellido || rr.apellido || '')).trim();
+      if(r.empleadoId && (r.empleadoEmpresa === 'montasa' || r.empleadoEmpresa === 'monhaco')){
+        var p = { empId: r.empleadoId, raiz: r.empleadoEmpresa, n: nom, uid: uid };
+        try{ localStorage.setItem(CL_P, JSON.stringify(p)); }catch(e){} return p; }
+      return { sinFicha: true, n: nom, uid: uid };
+    }
+    try{ var g = JSON.parse(localStorage.getItem(CL_P) || 'null'); if(g){ if(uid) g.uid = uid; return g; } }catch(e){}
+    return { n: '', uid: uid };
+  }
+  // ¿La persona del teléfono está asignada a la orden? true / false / null (no se sabe todavía: falta el directorio)
+  // Igual que Mis Órdenes: si la orden guarda o.asignados (la ficha), SOLO eso; si no, su nombre si el directorio da UNA sola ficha.
+  function asignadoEn(o){
+    var p = persona(); if(!o || !p || !p.empId) return false;
+    var as = Array.isArray(o.asignados) ? o.asignados.filter(function(a){ return a && a.empId; }) : [];
+    if(as.length) return as.some(function(a){ return a.empId === p.empId && (a.raiz || p.raiz) === p.raiz; });
+    if(typeof window._nxFichaDe !== 'function' || (typeof window._nxDirListo === 'function' && !window._nxDirListo())) return null;
+    return nombres(o).some(function(n){ var f = window._nxFichaDe(n); return !!f && f.empId === p.empId && f.raiz === p.raiz; });
+  }
+  // ── señal (Firebase .info/connected) ──
+  var senal = null;
+  (function vigilar(){ try{ if(!window._fbDB) return setTimeout(vigilar, 500); window._fbDB.ref('.info/connected').on('value', function(s){ senal = !!(s && s.val()); }); }catch(e){ setTimeout(vigilar, 2000); } })();
+  function esperarSenal(ms){ return new Promise(function(ok){ var t0 = Date.now(); (function mirar(){ if(senal === true) return ok(true); if(Date.now() - t0 > ms) return ok(false); setTimeout(mirar, 200); })(); }); }
+  function conTiempo(p, ms){ return new Promise(function(ok, mal){ var t = setTimeout(function(){ mal({ tiempo: true }); }, ms); Promise.resolve(p).then(function(v){ clearTimeout(t); ok(v); }, function(e){ clearTimeout(t); mal(e); }); }); }
+  // ── dónde está la orden en la base (las listas son por posición; se confirma con su id) ──
+  function ubicar(col, id){
+    var db = window._fbDB, base = RAIZ + '/' + col;
+    if(col === 'cortinasReg') return Promise.resolve(db.ref(base + '/' + id));
+    var cand = [];
+    try{ var k = _Sync._estado().claves[col][id]; if(k !== undefined && k !== null) cand.push(String(k)); }catch(e){}
+    try{ var L = DB[col]; if(Array.isArray(L)){ var i = L.findIndex(function(o){ return o && o.id === id; }); if(i >= 0 && cand.indexOf(String(i)) < 0) cand.push(String(i)); } }catch(e){}
+    function probar(j){
+      if(j >= cand.length) return db.ref(base).orderByChild('id').equalTo(id).once('value').then(function(q){ var key = null; q.forEach(function(c){ if(key === null) key = c.key; }); return key === null ? null : db.ref(base + '/' + key); });
+      return db.ref(base + '/' + cand[j] + '/id').once('value').then(function(s){ return s.val() === id ? db.ref(base + '/' + cand[j]) : probar(j + 1); });
+    }
+    return probar(0);
+  }
+  function quienTxt(cp){ return cp && cp.n ? ' por ' + cp.n + (cp.app ? ' (desde ' + cp.app + ')' : '') : ''; }
+  // null = se puede apartar; si no, {msg, ya}
+  function revisar(c, q, id){
+    if(!c || c.id !== id) return { msg: 'No encontré esta orden en la base. Avisa a Supervisión.' };
+    if(cerrada(c)) return { ya: true, msg: 'La orden ' + (c.correlativo || '') + ' ya está cerrada' + quienTxt(c.cerradoPor) + '. No se cambió nada.' };
+    var cp = c.cerradoPor;
+    if(cp && cp.estado === 'cerrando' && cp.id !== q.id && cp.uid !== q.uid && Date.now() - (+cp.ts || 0) < CERRANDO_MAX)
+      return { msg: (cp.n || 'Otra persona') + ' está cerrando la orden ' + (c.correlativo || '') + ' en este momento' + (cp.app ? ' (desde ' + cp.app + ')' : '') + '. Espera un momento y vuelve a revisar.' };
+    if(DESDE_LOG && asignadoEn(c) === false) return { msg: 'Ya no estás asignado a la orden ' + (c.correlativo || '') + ': no la puedes cerrar desde Logística.' };
+    return null;
+  }
+  // Apartar la orden para cerrarla: gana uno solo (transacción en la orden misma)
+  function apartar(col, id, q){
+    var abandonado = false;
+    return conTiempo(ubicar(col, id), 10000).then(function(ref){
+      if(!ref) return { msg: 'No encontré esta orden en la base. Avisa a Supervisión.' };
+      return conTiempo(ref.once('value'), 10000).then(function(s){
+        var cur = s.val(), local = orden(col, id);
+        if(!(col === 'cortinasReg' && !cur)){ var m = revisar(cur, q, id); if(m) return m; }
+        var motivo = null;
+        var tx = ref.transaction(function(c){
+          if(abandonado) return;
+          if(c === null && col === 'cortinasReg' && local) c = JSON.parse(JSON.stringify(typeof _cortSinFotos === 'function' ? _cortSinFotos(local) : local));
+          if(c === null) return c;   // el teléfono aún no tiene la orden: la base la manda y se vuelve a llamar
+          var x = revisar(c, q, id); if(x){ motivo = x; return; }
+          c.cerradoPor = q; return c;
+        }, undefined, false);
+        return conTiempo(tx, 15000).then(function(res){
+          var v = res && res.snapshot && typeof res.snapshot.val === 'function' ? res.snapshot.val() : null;
+          if(res && res.committed && v && v.cerradoPor && v.cerradoPor.id === q.id) return { ok: true, ref: ref };
+          return motivo || revisar(v, q, id) || { msg: 'No se pudo apartar la orden para cerrarla. Intenta de nuevo.' };
+        }, function(e){ abandonado = true; throw e; });
+      });
+    }).catch(function(e){
+      abandonado = true;
+      return { msg: e && e.tiempo ? 'La señal está muy débil: no se pudo revisar la orden en la base. Lo que escribiste queda guardado en este teléfono; intenta cerrarla de nuevo.'
+        : 'No se pudo revisar la orden en la base (' + ((e && e.message) || e) + '). Intenta de nuevo.' };
+    });
+  }
+  function avisarArriba(tipo, id){ try{ if(window.parent !== window && typeof window.parent.__nxMantAviso === 'function') window.parent.__nxMantAviso({ tipo: tipo, raiz: RAIZ, id: id }); }catch(e){} }
+  var enCurso = {}, pasa = {};
+  function cerrarConCandado(col, id, correr){
+    var o = orden(col, id), p = persona();
+    if(DESDE_LOG){
+      if(!p.empId){ alert('Este teléfono no está vinculado a una ficha de empleado: desde Logística no se puede cerrar la orden.'); repintar(col); return Promise.resolve(); }
+      if(asignadoEn(o) === false){ alert('🔒 Ya no estás asignado a la orden ' + (o.correlativo || '') + ': no la puedes cerrar desde Logística.'); repintar(col); return Promise.resolve(); }
+    }
+    aviso('📶 Revisando la orden en la base…');
+    return esperarSenal(4000).then(function(hay){
+      if(!hay){ alert('📶 Sin señal: para cerrar la orden hace falta señal (se revisa que nadie más la haya cerrado).\n\nLo que escribiste queda guardado en este teléfono. Ciérrala cuando vuelva la señal.'); repintar(col); return; }
+      var q = { id: (p.uid || 'tel') + '-' + Date.now().toString(36), n: p.n || 'Sin nombre', empId: p.empId || '', raiz: p.raiz || '', uid: p.uid || '', app: APP, ts: Date.now(), estado: 'cerrando' };
+      return apartar(col, id, q).then(function(r){
+        if(!r.ok){ alert('🔒 ' + r.msg); repintar(col); return; }
+        // El cierre de siempre (sus preguntas, requisitos, firma, vales, equipo). La copia del teléfono recibe el apartado sola desde la base.
+        pasa[id] = 1;
+        try{ correr(); }catch(e){ console.error('cierre', e); }
+        delete pasa[id];
+        var o3 = orden(col, id);
+        if(o3 && cerrada(o3)){
+          var fin = {}; for(var k in q) fin[k] = q[k]; fin.estado = 'cerrada'; fin.tsCierre = Date.now();
+          o3.cerradoPor = fin; guardar(col, o3);
+          try{ r.ref.child('cerradoPor').set(fin); }catch(e){}
+          avisarArriba('cerrada', id);
+        } else {
+          // no se cerró (faltan datos o canceló): se suelta, solo si sigue siendo nuestro
+          try{ r.ref.child('cerradoPor').transaction(function(c){ return (c && c.id === q.id) ? null : undefined; }, undefined, false); }catch(e){}
+        }
+      });
+    });
+  }
+  function envolverCierre(nombre, col, cuando){
+    var orig = window[nombre]; if(typeof orig !== 'function' || orig.__nxCandado) return;
+    var w = function(id){
+      var self = this, args = arguments;
+      if(cuando && !cuando.apply(null, args)) return orig.apply(self, args);
+      if(pasa[id]) return orig.apply(self, args);
+      var o = orden(col, id); if(!o || cerrada(o)) return orig.apply(self, args);
+      if(enCurso[id]){ aviso('Revisando la orden en la base…'); return; }
+      enCurso[id] = 1;
+      cerrarConCandado(col, id, function(){ return orig.apply(self, args); }).then(function(){ delete enCurso[id]; }, function(e){ delete enCurso[id]; console.warn('candado', e); });
+    };
+    w.__nxCandado = 1; window[nombre] = w;
+  }
+  // ── quién guardó cambios en la orden (el último de cada persona; a lo más uno por minuto) ──
+  function anotar(col, id){
+    var o = orden(col, id), p = persona(); if(!o || !p || !(p.empId || p.uid)) return;
+    var key = ((p.raiz || 'tel') + '_' + (p.empId || p.uid)).replace(/[.#$\[\]\/]/g, '_');
+    var r = o.nxRegistro && typeof o.nxRegistro === 'object' ? o.nxRegistro : {}, ant = r[key];
+    if(ant && ant.app === APP && Date.now() - (+ant.ts || 0) < 60000) return;
+    var nuevo = {}; for(var k in r) nuevo[k] = r[k];
+    nuevo[key] = { n: p.n || '', empId: p.empId || '', raiz: p.raiz || '', app: APP, ts: Date.now() };
+    o.nxRegistro = nuevo; guardar(col, o);
+  }
+  function envolverGuardado(nombre, colDe){
+    var orig = window[nombre]; if(typeof orig !== 'function' || orig.__nxReg) return;
+    var w = function(a, b){
+      var self = this, args = arguments, col = colDe(a, b), id = nombre === 'actualizarCampoOrden' ? b : a;
+      if(DESDE_LOG && id === ID_LOG && asignadoEn(orden(col, id)) === false){ alert('🔒 Ya no estás asignado a esta orden: no se guardó el cambio.'); repintar(col); return; }
+      var res = orig.apply(self, args);
+      try{ anotar(col, id); }catch(e){}
+      return res;
+    };
+    w.__nxReg = 1; window[nombre] = w;
+  }
+  var PARTES = String(Q.nxorden || '').split(':'), TAB_LOG = PARTES[0], ID_LOG = PARTES.slice(1).join(':'), COL_LOG = COL_DE[TAB_LOG];
+  envolverGuardado('actualizarCampoOrden', function(tipo){ return tipo === 'prev' ? 'preventivos' : 'correctivos'; });
+  envolverGuardado('actualizarSP', function(){ return 'soldaduras'; });
+  envolverGuardado('actualizarSPTecnico', function(){ return 'soldaduras'; });
+  envolverGuardado('actualizarCortina', function(){ return 'cortinasReg'; });
+  envolverCierre('cerrarCorrectivo', 'correctivos');
+  envolverCierre('completarPreventivo', 'preventivos');
+  envolverCierre('finalizarSoldadura', 'soldaduras');
+  envolverCierre('finalizarCortina', 'cortinasReg');
+  envolverCierre('actualizarCortina', 'cortinasReg', function(id, campo, valor){ return campo === 'estado' && valor === 'Completado'; });
+  window.__nxCierreCandado = { persona: persona, asignadoEn: asignadoEn, senal: function(){ return senal; } };
+
+  // ══ 3) ABIERTA DESDE LOGÍSTICA: solo esa orden, solo para una persona asignada ══
+  if(!DESDE_LOG || !COL_LOG || !ID_LOG) return;
+  document.documentElement.classList.add('nx-desde-log');
+  var st = document.createElement('style');
+  st.textContent = 'html.nx-desde-log nav.bottom-nav,html.nx-desde-log #nx-menu-fab,html.nx-desde-log #nx-menu-panel{display:none!important}html.nx-desde-log body{padding-bottom:24px!important}'
+    + '#nx-mant-bloqueo{position:fixed;inset:0;z-index:99990;background:rgba(240,242,245,.96);display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;font:600 15px/1.45 system-ui,sans-serif;color:#7f1d1d}'
+    + '#nx-mant-bloqueo div{background:#fff;border:1px solid #fecaca;border-radius:14px;padding:18px 16px;max-width:340px;box-shadow:0 6px 24px rgba(0,0,0,.08)}';
+  document.head.appendChild(st);
+  function tarjeta(){
+    var cb = document.getElementById(TAB_LOG === 'soldadura' ? 'cb-sp-' + ID_LOG : TAB_LOG === 'cortinas' ? 'cb-cort-' + ID_LOG : 'cb-' + ID_LOG);
+    if(cb) return cb.closest('.card') || cb.parentElement;
+    var sel = TAB_LOG === 'soldadura' ? '[data-spid]' : TAB_LOG === 'cortinas' ? '[data-ctid]' : null; if(!sel) return null;
+    return [].filter.call(document.querySelectorAll(sel), function(x){ return x.getAttribute(sel.slice(1, -1)) === ID_LOG; })[0] || null;
+  }
+  function abrirTarjeta(){
+    try{
+      if(TAB_LOG === 'soldadura'){ if(!_openSP.has(ID_LOG)){ _openSP.add(ID_LOG); renderSoldaduras(); } }
+      else if(TAB_LOG === 'cortinas'){ if(!_openCort.has(ID_LOG)){ _openCort.add(ID_LOG); renderCortinas(); } }
+      else { var cb = document.getElementById('cb-' + ID_LOG); if(cb){ var g = cb.closest('[id^="sg-"],[data-subgrupo]'); if(g && g.style.display === 'none') g.style.display = ''; if(!_openMant.has(ID_LOG)) toggleCard(ID_LOG); } }
+    }catch(e){}
+  }
+  // En la pestaña de esa orden se esconde todo lo demás (otras tarjetas, formularios de orden nueva); se repite porque la app re-dibuja
+  function soloEsta(){
+    var sec = document.getElementById('tab-' + TAB_LOG), c = tarjeta(); if(!sec || !c || !sec.contains(c)) return false;
+    var n = c;
+    while(n && n !== sec){ var par = n.parentElement; if(!par) break;
+      [].forEach.call(par.children, function(h){ if(h !== n && !/^(STYLE|SCRIPT)$/.test(h.tagName) && h.style.display !== 'none'){ h.setAttribute('data-nx-oculto', '1'); h.style.display = 'none'; } });
+      n = par; }
+    return true;
+  }
+  function bloqueo(txt){
+    var b = document.getElementById('nx-mant-bloqueo');
+    if(!txt){ if(b) b.remove(); return; }
+    if(!b){ b = document.createElement('div'); b.id = 'nx-mant-bloqueo'; b.innerHTML = '<div></div>'; document.body.appendChild(b); }
+    if(b.firstChild.textContent !== txt) b.firstChild.textContent = txt;
+  }
+  var abierta = false, t0 = Date.now();
+  function paso(){
+    var listo = false; try{ listo = !!window._fbReady; }catch(e){}
+    var o = orden(COL_LOG, ID_LOG), p = persona();
+    if(!o){ if(listo && Date.now() - t0 > 20000) bloqueo('No encontré esta orden en Técnicos. Vuelve a Logística e inténtalo otra vez.'); return; }
+    if(!p.empId) bloqueo(p.sinFicha ? 'Este teléfono no está vinculado a una ficha de empleado. Pide a Gerencia que lo vincule para trabajar órdenes desde Logística.' : '');
+    else if(asignadoEn(o) === false) bloqueo('🔒 No estás asignado a la orden ' + (o.correlativo || '') + '. Solo la pueden trabajar y cerrar las personas asignadas.\n\nToca «← Volver a Logística».');
+    else bloqueo('');
+    if(!abierta){
+      try{ showTab(TAB_LOG, null); }catch(e){}
+      abrirTarjeta();
+      if(tarjeta()){ abierta = true; soloEsta(); try{ window.scrollTo(0, 0); }catch(e){} avisarArriba('lista', ID_LOG); }
+      return;
+    }
+    var activa = document.getElementById('tab-' + TAB_LOG); if(activa && !activa.classList.contains('active')){ try{ showTab(TAB_LOG, null); }catch(e){} }
+    if(!tarjeta()) abrirTarjeta();
+    soloEsta();
+  }
+  function arrancar(){ setInterval(function(){ try{ paso(); }catch(e){} }, 700); try{ paso(); }catch(e){} }
+  if(document.readyState === 'complete') setTimeout(arrancar, 300); else window.addEventListener('load', function(){ setTimeout(arrancar, 300); });
 })();
 </script>
 </body>

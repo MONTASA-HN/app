@@ -416,7 +416,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='d948e8d366e9';
+  var APP_VERSION='0847c4f85883';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -7689,6 +7689,186 @@ function _findesSync(){
     try{ if(!_logCarpeta) _logPintarCarpetas(); else despues(); }catch(e){}
   }, 3000);
   document.addEventListener('nx-acceso', function(){ memoT = 0; try{ _logPintarCarpetas(); }catch(e){} });
+})();
+</script>
+<script>
+// ══ LOGÍSTICA · «🔩 APOYO MANTENIMIENTO» + ÓRDENES DE MANTENIMIENTO DONDE VA LA PERSONA (2026-12-02, Miguel; pedido NX-COM-0006, parte 2) ═════
+// En la carpeta «Apoyo Mantenimiento», DEBAJO de las órdenes de apoyo de siempre (que no cambian), salen las órdenes ORIGINALES de
+// mantenimiento de MT Rental y MONHACO —correctivos, preventivos, soldadura / pintura y cortinas / niveladoras (MONHACO)— donde está asignada
+// la persona de ESTE teléfono (o.asignados; en las viejas, su nombre si el directorio da UNA sola ficha), con la etiqueta de su empresa y de
+// su tipo. Activas arriba; cerradas abajo (este mes y el anterior, «ver más»). El buscador de la carpeta también las filtra.
+//  · Se descargan al ABRIR la carpeta (no antes: con firmas pesan ~1 MB) y se quedan escuchando cambios; una sola vez para toda la cápsula
+//    (almacén en la ventana de arriba). En la cuadrícula, la carpeta muestra cuántas hay (el número de la última vez hasta que cargan).
+//  · Tocar una abre ENCIMA, a pantalla completa, la pantalla de Técnicos de esa orden (?nxdesde=logistica, bloque «CIERRE DE MANTENIMIENTO
+//    CON CANDADO» de Técnicos): la tarjeta de siempre con sus requisitos, firma, fotos, vales y efecto en el equipo; ahí la persona asignada
+//    la trabaja y la cierra. Cada orden sigue existiendo una sola vez, en su empresa: no se crea ninguna orden de logística para representarla.
+(function(){
+  if(typeof _logPintarCarpetas !== 'function' || typeof renderOrdenesLog !== 'function') return;
+  var RAIZ = window._NX_EMP === 'monhaco' ? 'monhaco' : 'montasa', CARPETA = 'apoyo_mantenimiento', CL_N = 'nx_mant_n', CL_P = 'nx_log_persona';
+  var EMP = { montasa: { nombre: 'MT Rental', color: '#1f3864', app: 'MONTASA_Tecnicos.html' }, monhaco: { nombre: 'MONHACO', color: '#b45309', app: 'MONHACO_Tecnicos.html' } };
+  // [empresa, lista en la base, pestaña de Técnicos, nombre, ícono, color] (los de las carpetas de Técnicos)
+  var FUENTES = [
+    ['montasa', 'correctivos', 'correctivo', 'Correctivo', '🔧', '#C9211E'], ['montasa', 'preventivos', 'preventivo', 'Preventivo', '📋', '#2E83C3'],
+    ['montasa', 'soldaduras', 'soldadura', 'Soldadura / Pintura', '🔥', '#7c3aed'],
+    ['monhaco', 'correctivos', 'correctivo', 'Correctivo', '🔧', '#C9211E'], ['monhaco', 'preventivos', 'preventivo', 'Preventivo', '📋', '#2E83C3'],
+    ['monhaco', 'soldaduras', 'soldadura', 'Soldadura / Pintura', '🔥', '#7c3aed'],
+    ['monhaco', 'cortinasReg', 'cortinas', 'Cortinas / Niveladoras', '🚪', '#9B59B6'], ['monhaco', 'cortinas', 'cortinas', 'Cortinas / Niveladoras', '🚪', '#9B59B6']
+  ];
+  var LIGEROS = ['id', 'correlativo', 'estado', 'completado', 'cerrado', 'equipoId', 'clienteOrden', 'clienteNombre', 'cliente', 'falla', 'servicio', 'descripcion', 'trabajoRealizado',
+    'tecnico', 'tecnicos', 'operador', 'operador2', 'operador3', 'operador4', 'operador5', 'motorista', 'asignados', 'fecha', 'fechaInicio', 'fechaFin', 'fechaCierre', 'fechaCompletado', 'cerradoPor', 'marca', 'modelo'];
+  var CAMPOS = ['tecnico', 'tecnicos', 'operador', 'operador2', 'operador3', 'operador4', 'operador5', 'motorista'];
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function cerrada(o){ return !!o && (o.cerrado === true || o.completado === true || o.estado === 'Completado' || o.estado === 'Cerrado'); }
+  function cancelada(o){ return /Cancelad/i.test(String((o && o.estado) || '')); }
+  function nombres(o){ var l = []; CAMPOS.forEach(function(k){ var v = o[k]; (Array.isArray(v) ? v : String(v || '').split(',')).forEach(function(s){ s = String(s || '').trim(); if(s && l.indexOf(s) < 0) l.push(s); }); }); return l; }
+  function topW(){ try{ var t = window.top; void t.document.body; return t; }catch(e){ return window; } }
+  // ── persona de este teléfono (igual que «📌 Mis Órdenes»; comparte lo recordado para cuando no hay señal) ──
+  function registros(){
+    var ws = [window], out = [];
+    try{ if(window.parent && window.parent !== window) ws.push(window.parent); }catch(e){}
+    try{ var c = window.top.__nxLogConcha; if(c) ['montasa', 'monhaco'].forEach(function(e){ var w = c.ventana(e); if(w && ws.indexOf(w) < 0) ws.push(w); }); }catch(e){}
+    ws.forEach(function(w){ try{ var r = w._nxAcceso && w._nxAcceso.registro; if(r) out.push(r); }catch(e){} });
+    return out;
+  }
+  function persona(){
+    var rs = registros(), sin = false, g = null;
+    try{ g = localStorage.getItem(CL_P); }catch(e){}
+    for(var i = 0; i < rs.length; i++){ var r = rs[i]; if(!r || r.estado !== 'aprobado') continue;
+      if(r.empleadoId && (r.empleadoEmpresa === 'montasa' || r.empleadoEmpresa === 'monhaco')) return { empId: r.empleadoId, raiz: r.empleadoEmpresa, nombre: ((r.nombre || '') + ' ' + (r.apellido || '')).trim() };
+      sin = true; }
+    if(sin) return { sinFicha: true };
+    try{ return JSON.parse(g || 'null'); }catch(e){ return null; }
+  }
+  var memo = null, memoT = 0;
+  function personaYa(){ if(Date.now() - memoT > 1000){ memo = persona(); memoT = Date.now(); } return memo; }
+  function esMia(o, p){
+    if(!o || !o.id || !p || !p.empId) return false;
+    var as = Array.isArray(o.asignados) ? o.asignados.filter(function(a){ return a && a.empId; }) : [];
+    if(as.length) return as.some(function(a){ return a.empId === p.empId && (a.raiz || p.raiz) === p.raiz; });
+    if(typeof window._nxFichaDe !== 'function') return false;
+    return nombres(o).some(function(n){ var f = window._nxFichaDe(n); return !!f && f.empId === p.empId && f.raiz === p.raiz; });
+  }
+  // ── almacén de las órdenes de mantenimiento (uno para toda la cápsula, en la ventana de arriba) ──
+  function crearAlmacen(){
+    var W = window, db = window._fbDB, datos = {}, estado = {}, oyentes = [], empezo = false;
+    function aLista(v){ return Array.isArray(v) ? v : (v && typeof v === 'object' ? Object.keys(v).map(function(k){ return v[k]; }) : []); }
+    function ligera(o){ var c = {}; LIGEROS.forEach(function(k){ if(o[k] !== undefined) c[k] = o[k]; }); return c; }
+    function avisar(){ oyentes.slice().forEach(function(f){ try{ f(); }catch(e){} }); }
+    return {
+      vivo: function(){ try{ return !W.closed && !!W.document && !!W._fbDB; }catch(e){ return false; } },
+      empezar: function(){ if(empezo || !db) return; empezo = true;
+        FUENTES.forEach(function(f){ var k = f[0] + '/' + f[1]; estado[k] = 'cargando';
+          try{ db.ref(k).on('value', function(s){ datos[k] = aLista(s.val()).filter(function(o){ return o && o.id; }).map(ligera); estado[k] = 'ok'; avisar(); },
+            function(){ estado[k] = 'error'; avisar(); }); }catch(e){ estado[k] = 'error'; } }); },
+      empezado: function(){ return empezo; },
+      listo: function(){ return empezo && FUENTES.every(function(f){ var e = estado[f[0] + '/' + f[1]]; return e && e !== 'cargando'; }); },
+      todas: function(){ var out = [], vistos = {};
+        FUENTES.forEach(function(f){ (datos[f[0] + '/' + f[1]] || []).forEach(function(o){ var u = f[0] + ':' + f[2] + ':' + o.id; if(vistos[u]) return; vistos[u] = 1;
+          out.push({ raiz: f[0], tab: f[2], tipo: f[3], icono: f[4], color: f[5], o: o }); }); });
+        return out; },
+      escuchar: function(fn){ oyentes.push(fn); }
+    };
+  }
+  function almacen(){ var T = topW(), s = T.__nxMantAlmacen; try{ if(s && s.vivo()) return s; }catch(e){} s = crearAlmacen(); T.__nxMantAlmacen = s; return s; }
+  // ── equipo (código) de la orden: de este módulo o del de la otra empresa en la cápsula ──
+  window.__nxLogEquipos = function(){ try{ return Array.isArray(DB.equipos) ? DB.equipos : []; }catch(e){ return []; } };
+  function equiposDe(raiz){
+    if(raiz === RAIZ) return window.__nxLogEquipos();
+    try{ var c = window._NX_EN_CAPSULA ? window.top.__nxLogConcha : null, w = c && c.ventana(raiz); if(w && raiz === 'monhaco') w = typeof w.__nxLogOrdenesMH === 'function' ? w.__nxLogOrdenesMH() : null;
+      if(w && typeof w.__nxLogEquipos === 'function') return w.__nxLogEquipos(); }catch(e){}
+    return [];
+  }
+  function equipoTxt(raiz, id){ if(!id) return ''; var e = equiposDe(raiz).find(function(x){ return x && x.id === id; }); return e ? [e.codigo, e.marca || e.desc || ''].filter(Boolean).join(' – ') : ''; }
+  // ── las de la persona ──
+  function mias(p){ var A = almacen(); if(!p || !p.empId || !A.empezado()) return []; return A.todas().filter(function(x){ return !cancelada(x.o) && esMia(x.o, p); }); }
+  function fechaFin(o){ var f = String(o.fechaCompletado || o.fechaCierre || o.fechaFin || o.fecha || ''); var m = /^(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(f); return m ? m[3] + '-' + ('0' + m[2]).slice(-2) + '-' + ('0' + m[1]).slice(-2) : f.slice(0, 10); }
+  function mesesVisibles(){ var d = new Date(), a = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2); d.setDate(1); d.setMonth(d.getMonth() - 1); return [a, d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2)]; }
+  function tarjeta(x){
+    var o = x.o, e = EMP[x.raiz], ce = cerrada(o), est = ce ? 'Completado' : (o.estado || 'Pendiente');
+    var c = ce ? '#1a7f37' : /proceso/i.test(est) ? '#f39c12' : /pausa|espera/i.test(est) ? '#6b21a8' : '#e74c3c';
+    var eq = equipoTxt(x.raiz, o.equipoId), cli = o.clienteOrden || o.clienteNombre || o.cliente || '', desc = o.falla || o.servicio || o.trabajoRealizado || o.descripcion || '';
+    var cp = o.cerradoPor && o.cerradoPor.estado === 'cerrada' ? o.cerradoPor : null;
+    return '<div class="card nx-mant-card" data-nx-mant="' + esc(x.raiz + '|' + x.tab + '|' + o.id) + '" data-corr="' + esc(o.correlativo || '') + '" style="padding:12px 14px;margin-bottom:10px;border-left:4px solid ' + x.color + ';cursor:pointer' + (ce ? ';opacity:.9' : '') + '">'
+      + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:4px"><span class="nx-emp-chip ' + x.raiz + '">' + e.nombre + '</span>'
+      + '<span style="font-size:11px;font-weight:800;background:' + x.color + '1a;color:' + x.color + ';padding:2px 8px;border-radius:10px">' + x.icono + ' ' + esc(x.tipo) + '</span>'
+      + (o.correlativo ? '<span style="font-size:11px;font-weight:700;font-family:\'DM Mono\',monospace;background:#e8f0fb;color:#2d6a9f;padding:2px 8px;border-radius:10px">' + esc(o.correlativo) + '</span>' : '')
+      + '<span style="font-size:11px;background:' + c + '22;color:' + c + ';padding:2px 8px;border-radius:10px;font-weight:600">' + esc(est) + '</span></div>'
+      + (desc ? '<div style="font-weight:600;font-size:15px">' + esc(String(desc).slice(0, 90)) + '</div>' : '')
+      + ((eq || cli) ? '<div style="font-size:13px;color:var(--text2)">' + esc([eq, cli].filter(Boolean).join(' · ')) + '</div>' : '')
+      + (nombres(o).length ? '<div style="font-size:12px;color:var(--text3)">👷 ' + esc(nombres(o).join(', ')) + '</div>' : '')
+      + (cp ? '<div style="font-size:12px;color:#1a7f37;margin-top:2px">✓ Cerró: ' + esc(cp.n || '') + (cp.app ? ' · desde ' + esc(cp.app) : '') + '</div>' : '')
+      + '<div style="font-size:12px;font-weight:700;color:' + x.color + ';margin-top:6px">' + (ce ? 'Toca para verla en Técnicos →' : 'Toca para trabajarla y cerrarla →') + '</div></div>';
+  }
+  function caja(idAntes, id, antesDe){
+    var ref = document.getElementById(idAntes); if(!ref) return null;
+    var s = document.getElementById(id); if(!s){ s = document.createElement('div'); s.id = id; ref.parentNode.insertBefore(s, antesDe ? ref : ref.nextSibling); }
+    return s;
+  }
+  function quitar(){ ['log-mant-act', 'log-mant-cer'].forEach(function(i){ var el = document.getElementById(i); if(el) el.remove(); }); }
+  function guardarN(p, n){ try{ localStorage.setItem(CL_N, JSON.stringify({ empId: p.empId, raiz: p.raiz, n: n })); }catch(e){} }
+  function nGuardado(p){ try{ var g = JSON.parse(localStorage.getItem(CL_N) || 'null'); return g && p && g.empId === p.empId && g.raiz === p.raiz ? g.n : null; }catch(e){ return null; } }
+  // ── en la cuadrícula: número en la carpeta «Apoyo Mantenimiento» ──
+  function marcarCarpeta(){
+    var cp = document.querySelector('#log-carpetas .carpeta-item[onclick*="\'' + CARPETA + '\'"]'); if(!cp) return;
+    var p = personaYa(); if(!p || !p.empId) return;
+    var A = almacen(), n = A.listo() ? mias(p).filter(function(x){ return !cerrada(x.o); }).length : nGuardado(p);
+    var est = cp.querySelector('.carpeta-est'), v = cp.querySelector('.nx-mant-n'); if(v) v.remove();
+    if(est && n !== null && n !== undefined) est.insertAdjacentHTML('beforeend', '<span class="nx-mant-n">🔧 Mantenimiento <b>' + n + '</b></span>');
+  }
+  var verTodas = false;
+  function despues(){
+    if(!_logCarpeta){ quitar(); marcarCarpeta(); return; }
+    if(_logCarpeta !== CARPETA){ quitar(); verTodas = false; return; }
+    var p = personaYa(), A = almacen();
+    if(p && p.empId){ A.empezar(); escuchar(); }
+    var L = mias(p), act = L.filter(function(x){ return !cerrada(x.o); }), cer = L.filter(function(x){ return cerrada(x.o); });
+    if(p && p.empId && A.listo()) guardarN(p, act.length);
+    var buscar = String((document.getElementById('log-buscar') || {}).value || '').toLowerCase().trim();
+    var filtra = function(x){ var o = x.o; return !buscar || [o.correlativo, x.tipo, EMP[x.raiz].nombre, equipoTxt(x.raiz, o.equipoId), o.clienteOrden, o.clienteNombre, o.cliente, o.falla, o.servicio, o.trabajoRealizado, o.descripcion, nombres(o).join(' '), o.estado].join(' ').toLowerCase().indexOf(buscar) >= 0; };
+    act = act.filter(filtra).sort(function(a, b){ return String(a.o.correlativo || '').localeCompare(String(b.o.correlativo || '')); });
+    cer = cer.filter(filtra).sort(function(a, b){ return fechaFin(b.o).localeCompare(fechaFin(a.o)); });
+    var M = mesesVisibles(), ocultas = 0;
+    if(!verTodas && !buscar) cer = cer.filter(function(x){ if(M.indexOf(fechaFin(x.o).slice(0, 7)) >= 0) return true; ocultas++; return false; });
+    var aviso = !p ? 'Cargando los datos de este teléfono…'
+      : p.sinFicha ? 'Este teléfono no está vinculado a una ficha de empleado: no se pueden mostrar tus órdenes de mantenimiento. Pide a Gerencia que lo vincule.'
+      : !A.listo() ? 'Cargando las órdenes de mantenimiento de MT Rental y MONHACO…' : '';
+    var tit = function(t, n){ return '<div style="font-size:13px;font-weight:800;color:var(--text2);margin:16px 2px 8px;text-transform:uppercase;letter-spacing:.4px">' + t + (n === null ? '' : ' <span style="color:#98a2b3">(' + n + ')</span>') + '</div>'; };
+    var s1 = caja('ordenes-log-list', 'log-mant-act', false);
+    if(s1) s1.innerHTML = tit('🔧 Órdenes de mantenimiento donde vas', aviso ? null : act.length)
+      + (aviso ? '<div style="background:#fff7ed;border:1px solid #fed7aa;color:#9a3412;border-radius:10px;padding:8px 10px;font-size:12.5px;margin-bottom:10px">' + esc(aviso) + '</div>'
+        : act.length ? act.map(tarjeta).join('') : '<div style="color:#98a2b3;font-size:12.5px;margin:0 2px 8px">Ninguna pendiente o en proceso' + (buscar ? ' con esa búsqueda' : '') + '.</div>');
+    var s2 = caja('historial-log-list', 'log-mant-cer', false);
+    if(s2){ s2.innerHTML = aviso ? '' : tit('🔧 Mantenimiento cerradas' + (verTodas || buscar ? '' : ' · este mes y el anterior'), cer.length) + cer.map(tarjeta).join('')
+        + (ocultas ? '<button id="log-mant-vermas" style="width:100%;margin:2px 0 10px;padding:11px;border:1px solid var(--border2,#ccc);background:#fff;border-radius:10px;font-weight:700;font-size:13px">Ver más cerradas (' + ocultas + ')</button>' : '');
+      var vm = s2.querySelector('#log-mant-vermas'); if(vm) vm.onclick = function(e){ e.stopPropagation(); verTodas = true; despues(); }; }
+  }
+  window.__nxLogMant = { mias: function(){ return mias(personaYa()).map(function(x){ return { raiz: x.raiz, tab: x.tab, id: x.o.id, correlativo: x.o.correlativo || '', cerrada: cerrada(x.o) }; }); }, listo: function(){ return almacen().listo(); } };
+  var escuchando = false, tRe = 0;
+  function escuchar(){ if(escuchando) return; escuchando = true;
+    almacen().escuchar(function(){ clearTimeout(tRe); tRe = setTimeout(function(){ try{ if(!_logCarpeta || _logCarpeta === CARPETA) despues(); }catch(e){} }, 250); }); }
+  var _pc = _logPintarCarpetas;
+  _logPintarCarpetas = function(){ var r = _pc.apply(this, arguments); try{ despues(); }catch(e){ console.warn('Apoyo mantenimiento', e); } return r; };
+  // ── abrir la orden en la pantalla de Técnicos, encima de todo ──
+  function abrirMant(raiz, tab, id, corr){
+    if(!EMP[raiz] || !tab || !id) return;
+    var T = topW(), d = T.document, viejo = d.getElementById('nx-mant-ov'); if(viejo) viejo.remove();
+    var ov = d.createElement('div'); ov.id = 'nx-mant-ov';
+    ov.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:#f0f2f5;display:flex;flex-direction:column';
+    ov.innerHTML = '<div style="display:flex;align-items:center;gap:10px;padding:10px 12px;background:#fff;border-bottom:1px solid #e3e1d8;flex:0 0 auto;font-family:system-ui,sans-serif">'
+      + '<button id="nx-mant-volver" style="border:1px solid #ccc;background:#fff;border-radius:10px;padding:8px 12px;font-weight:700;font-size:14px;color:#1f3864">← Volver a Logística</button>'
+      + '<div style="min-width:0"><div style="font-weight:800;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(corr || 'Orden') + '</div><div style="font-size:11.5px;color:#667085">Técnicos · ' + EMP[raiz].nombre + '</div></div></div>'
+      + '<div id="nx-mant-cargando" style="padding:28px 16px;text-align:center;color:#667085;font:14px system-ui,sans-serif">Abriendo la orden en Técnicos… (la primera vez tarda unos segundos)</div>'
+      + '<iframe id="nx-mant-marco" name="nx-mant-' + raiz + '" title="Orden en Técnicos" allow="geolocation; camera; clipboard-read; clipboard-write; web-share; fullscreen" style="flex:1 1 auto;width:100%;border:0;background:#f0f2f5"></iframe>';
+    d.body.appendChild(ov);
+    T.__nxMantAviso = function(m){ if(m && m.tipo === 'lista'){ var c = d.getElementById('nx-mant-cargando'); if(c) c.style.display = 'none'; } };
+    ov.querySelector('#nx-mant-volver').onclick = function(){ ov.remove(); try{ renderOrdenesLog(); }catch(e){} };
+    ov.querySelector('#nx-mant-marco').src = EMP[raiz].app + '?en=capsula&nxdesde=logistica&nxorden=' + encodeURIComponent(tab + ':' + id);
+  }
+  window.__nxLogMantAbrir = abrirMant;
+  document.addEventListener('click', function(e){
+    var c = e.target.closest && e.target.closest('.nx-mant-card[data-nx-mant]'); if(!c) return;
+    var p = c.getAttribute('data-nx-mant').split('|'); abrirMant(p[0], p[1], p.slice(2).join('|'), c.getAttribute('data-corr'));
+  });
 })();
 </script>
 </body>
