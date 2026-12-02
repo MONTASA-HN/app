@@ -298,3 +298,29 @@ Claude, el propietario pidió dos funciones relacionadas. Prepara la implementac
 4. **Pruebas.** Verifica el acceso desde los íconos habituales de Logística MT y MH, una asignación cruzada entre empresas, órdenes antiguas y nombres ambiguos, un usuario sin asignación, una orden que un operador trabaja y cierra sin intervención del técnico, las horas de ambos, los cierres simultáneos y la pérdida de señal. Confirma también que las órdenes de apoyo logístico ya existentes siguen funcionando.
 
 En el código actual, las carpetas y tarjetas se renderizan en el módulo de Órdenes de `MONTASA_Logistica.html`, que la vista de Órdenes de MONHACO también reutiliza con su contexto de empresa. La lógica de fichas de los asignados y la apertura de la orden original en Mis Órdenes de Técnicos sirven de referencia. Presenta al propietario las pantallas y las pruebas antes de publicar en producción. Si se requiere ajustar permisos de la base, presenta ese alcance antes de cambiar reglas.
+
+### NX-COM-0007
+
+- **Fecha y hora:** 2026-12-02T11:47:50-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Carga masiva y clasificación automática de documentos del expediente en NEXO RRHH.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `NEXO_RRHH.html`, sección Expediente y función `subirDoc`.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción.
+
+**Contenido**
+
+El propietario solicitó que RRHH pueda seleccionar varios documentos de un colaborador y que NEXO sugiera la sección de cada archivo según su nombre. La carga se inicia dentro de la ficha del colaborador, de modo que el expediente de destino ya queda identificado por la ficha y su empresa. El título identifica el tipo de documento.
+
+1. Agrega **Subir varios documentos** en Expediente y conserva la opción de subir uno. Acepta los formatos y límites del flujo actual, con los mismos permisos de RRHH.
+2. Para cada archivo, sugiere el tipo a partir del nombre. Usa el catálogo de tipos configurado en NEXO y admite variaciones sencillas de mayúsculas, tildes, guiones, espacios y sufijos de fecha. Ejemplos ficticios: `Hoja de vida.pdf` → **Hoja de vida**, `Identidad frente.jpg` → **Identidad**, `Contrato firmado.pdf` → **Contrato**, `Cuenta bancaria.pdf` → **Cuenta bancaria**. Usa coincidencias delimitadas y prioriza nombres de categoría más específicos, para evitar confundir, por ejemplo, una solicitud de empleo con una hoja de vida. Si no hay coincidencia clara o hay dos posibles, marca **Por clasificar** para que RRHH elija el tipo.
+3. Antes de guardar, muestra el colaborador y la empresa, el nombre de cada archivo y la categoría propuesta editable. Permite quitar archivos de la lista. Guarda únicamente los archivos válidos con categoría confirmada y deja claro qué archivos siguen pendientes.
+4. Reutiliza el guardado de expediente para que el documento y su índice se escriban juntos, y se actualice el indicador de documentos obligatorios. Conserva los documentos anteriores aunque ya exista otro del mismo tipo. Procesa el lote con progreso por archivo y permite reintentar los fallidos sin subir de nuevo los ya guardados ni duplicarlos si se corta la conexión.
+5. Prueba con datos ficticios una selección que incluya las cuatro categorías de ejemplo, un nombre ambiguo, un archivo fuera del límite y una falla de conexión con reintento. Comprueba que una ficha homónima o una segunda ficha en otra empresa no reciba archivos de la ficha abierta. Presenta el flujo y los resultados al propietario antes de publicar.
+
+Trabaja con documentos ficticios y conserva los permisos del expediente. Este pedido cubre seleccionar varios archivos dentro de una ficha. Si se requiere cargar archivos de varias personas en un solo lote, presenta por separado cómo se identificaría de manera inequívoca la ficha destino.
