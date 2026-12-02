@@ -214,7 +214,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='c929658fcec5';
+  var APP_VERSION='6757a904f8c4';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1084,25 +1084,30 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       return db().ref('rrhh/' + raiz + '/fotos/' + e.id).set({ data: d, ts: Date.now() }); }).then(function(){ aviso('Foto guardada ✓'); }).catch(function(er){ aviso('No se guardó la foto: ' + er.message, true); }); });
   }
   function subirDoc(raiz, e){
-    var w = ventana('⬆ Subir documento al expediente', '<div class="sub" style="margin-top:6px">' + esc(e.nombreCompleto) + ' · ' + nomEmp(raiz) + '. Fotos (se achican solas) o PDF de hasta 3 MB.</div>'
+    var w = ventana('⬆ Subir documento al expediente', '<div class="sub" style="margin-top:6px">' + esc(e.nombreCompleto) + ' · ' + nomEmp(raiz) + '. Fotos (se achican solas) o PDF: los de más de 3 MB (hasta 30 MB) se comprimen solos.</div>'
       + '<label>Tipo de documento</label><select id="d-t">' + opts(DOCS, '', '— Elegir —') + '</select><label>Nota (opcional)</label><input id="d-n" placeholder="Ej: contrato firmado 2026">'
       + '<label>Archivo</label><input id="d-f" type="file" accept="image/*,application/pdf">', function(w){
       var t = v(w, 'd-t'), f = w.querySelector('#d-f').files[0];
       if(!t || !f){ alert('Elige el tipo de documento y el archivo.'); return; }
       var pdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
-      if(pdf && f.size > 3 * 1024 * 1024){ alert('El PDF pesa ' + (f.size / 1048576).toFixed(1) + ' MB. El máximo es 3 MB: escanéalo con menos calidad o tómale fotos.'); return; }
+      if(pdf && f.size > 30 * 1024 * 1024){ alert('El PDF pesa ' + (f.size / 1048576).toFixed(1) + ' MB. Para comprimirlo, el máximo es 30 MB: divídelo en partes.'); return; }
+      var comp = pdf && f.size > 3 * 1024 * 1024;   // (NX-COM-0007, Miguel 02/12) los PDF de más de 3 MB se comprimen solos antes de subir
       var bt = w.querySelector('[data-ok]'); bt.disabled = true; bt.textContent = 'Subiendo…';
-      leerArchivo(f).then(function(d){ return pdf ? d : achicar(d, 1700, 0.78); }).then(function(d){
+      (comp ? Promise.resolve().then(function(){ bt.textContent = '🗜 Comprimiendo…';
+        return cmComprimirPdf(f, 3 * 1024 * 1024, function(p, n, k){ bt.textContent = '🗜 Comprimiendo… pág. ' + p + ' de ' + n + (k ? ' (más fuerte)' : ''); }); }).then(function(r){
+        if(r.bytes > 3 * 1024 * 1024) throw new Error('aun comprimido pesa ' + (r.bytes / 1048576).toFixed(1) + ' MB (el máximo es 3 MB): divídelo en partes'); bt.textContent = 'Subiendo…'; return r.data; })
+      : leerArchivo(f).then(function(d){ return pdf ? d : achicar(d, 1700, 0.78); })).then(function(d){
         if(!d) throw new Error('el archivo no se pudo procesar');
         var id = nuevoId('d_'), cambios = {};
         cambios['rrhh/' + raiz + '/docs/' + e.id + '/' + id] = { data: d };
-        cambios['rrhh/' + raiz + '/docsIdx/' + e.id + '/' + id] = { id: id, tipo: t, nota: v(w, 'd-n'), nombre: f.name, mime: pdf ? 'application/pdf' : 'image/jpeg', tam: Math.round(d.length * 0.75), ts: Date.now() };
+        cambios['rrhh/' + raiz + '/docsIdx/' + e.id + '/' + id] = { id: id, tipo: t, nota: comp ? (v(w, 'd-n') ? v(w, 'd-n') + ' · ' : '') + 'Comprimido por NEXO (original ' + (f.size / 1048576).toFixed(1) + ' MB)' : v(w, 'd-n'), nombre: f.name, mime: pdf ? 'application/pdf' : 'image/jpeg', tam: Math.round(d.length * 0.75), ts: Date.now() };
         return db().ref().update(cambios);
       }).then(function(){ w.remove(); aviso('Documento guardado ✓'); }).catch(function(er){ bt.disabled = false; bt.textContent = '💾 Guardar'; aviso('No se subió: ' + er.message, true); });
     }, '⬆ Subir');
   }
   // ══ NEXO · SUBIR VARIOS DOCUMENTOS AL EXPEDIENTE (NX-COM-0007, piloto 2026-12-02) ══════════════════════
-  // Se agrega al lado de «⬆ Subir documento» (que sigue igual). Fotos (se achican solas) o PDF; cada documento queda
+  // Se agrega al lado de «⬆ Subir documento» (que sigue igual, y ahora también comprime los PDF pesados con
+  // cmComprimirPdf de aquí: Miguel 02/12). Fotos (se achican solas) o PDF; cada documento queda
   // de máximo 3 MB como siempre: los PDF de más de 3 MB (hasta 30 MB) se COMPRIMEN aquí mismo (cada página pasa a
   // imagen más liviana en un PDF nuevo; decisión de Miguel 02/12: los contratos escaneados pesan más de 3 MB).
   // El tipo se SUGIERE por el nombre del archivo, solo con los nombres del catálogo de NEXO
