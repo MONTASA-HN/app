@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='123a344473c9';
+  var APP_VERSION='08b29772bb95';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -19193,6 +19193,7 @@ window._nxExcelConLogo = function(wbX, archivo){
     opt = opt || {}; html = String(html || '');
     var t = a ? fFecha(a.ts) + ' ' + fHora(a.ts) : '';
     var img = a && a.firma ? '<img src="' + a.firma + '" alt="Firma" style="max-height:46px;max-width:190px;display:block;margin:0 auto">' : '';
+    var esCaja = html.indexOf('<!--NX-ACUSE-FIRMA-->') >= 0;   // CAJA-1HOJA
     if(html.indexOf('<!--NX-ACUSE-FIRMA-->') >= 0){   // caja chica: casillas propias del formato
       html = rep(html, '<!--NX-ACUSE-FIRMA-->', img);
       html = rep(html, '<!--NX-ACUSE-NOMBRE-->', a ? esc(String(a.nombre || '').toUpperCase()) : '&nbsp;');
@@ -19215,6 +19216,7 @@ window._nxExcelConLogo = function(wbX, archivo){
         + '<b>VERSIÓN FIRMADA (HISTORIAL)</b> — así se entregó a Finanzas. Después se corrigió: la versión vigente ' + (v ? 'tiene su propio acuse.' : 'está pendiente de su propio acuse.') + '</div>';
       html = html.replace(/<body([^>]*)>/i, function(m){ return m + ban; });
     }
+    if(esCaja && !a) pie = '';   // CAJA-1HOJA (Miguel 03/12): caja chica sin el recuadro «PENDIENTE» al pie
     var i = html.search(/<\/body>/i);
     return i < 0 ? html + pie : html.slice(0, i) + pie + html.slice(i);
   }
@@ -19495,9 +19497,13 @@ window._nxExcelConLogo = function(wbX, archivo){
       docHTML: function(){ return docCaja(datos); }, recalc: function(){ return ctxCaja(st.caja[id]); } };
   }
   function elabConFirma(nombre){ var f = st.firmaElab; return !!(f && f.firma && f.nombre && norm(f.nombre) === norm(nombre)); }
+  // ══ CAJA-1HOJA (Miguel 03/12): impresión de caja chica en UNA hoja horizontal, cada fila en UNA línea y sin filas vacías ══
+  // Va dentro del documento: lo mide al ancho de la hoja; si no cabe, achica la letra de la tabla; al imprimir, si no cabe a lo alto,
+  // reduce todo junto (como «Ajustar a una página» de Excel). La versión firmada guardada en el acuse no cambia.
+  var AJUSTE_CAJA = '<script>(function(){var W=990,H=725;function ajustar(){var b=document.body,t=document.querySelector("table.cc-tabla");if(!b||!t)return;var s=document.getElementById("cc-ajuste");if(!s){s=document.createElement("style");s.id="cc-ajuste";(document.head||b).appendChild(s);}s.textContent="";var css="";var np=[].slice.call(document.querySelectorAll(".no-print")),nd=np.map(function(e){var d=e.style.display;e.style.display="none";return d;});var w0=b.style.width,p0=b.style.padding;b.style.width=W+"px";b.style.padding="0";var ths=[].slice.call(t.rows[0].cells);function pon(x){css="table.cc-tabla th{font-size:"+(9*x).toFixed(2)+"pt}table.cc-tabla td{font-size:"+(8.5*x).toFixed(2)+"pt;height:"+Math.round(14*x)+"px}";ths.forEach(function(c,i){if(/px$/.test(c.style.width))css+="table.cc-tabla th:nth-child("+(i+1)+"){width:"+Math.round(parseFloat(c.style.width)*x)+"px!important}";});s.textContent=css;}var f=1;while(t.offsetWidth>W&&f>0.71){f-=0.02;pon(f);}if(t.offsetWidth>W){css+="table.cc-tabla td{white-space:normal}";s.textContent=css;}var r=b.getBoundingClientRect(),alto=0;[].forEach.call(b.children,function(c){if(/^(SCRIPT|STYLE)$/.test(c.tagName))return;var q=c.getBoundingClientRect();if(q.height)alto=Math.max(alto,q.bottom-r.top);});var z=Math.min(1,H/Math.max(alto,1));if(z<1)css+="@media print{body{zoom:"+z.toFixed(3)+"}}";s.textContent=css;b.style.width=w0;b.style.padding=p0;np.forEach(function(e,i){e.style.display=nd[i];});document.documentElement.setAttribute("data-cc-ajuste",f.toFixed(2)+"|"+z.toFixed(3));}document.addEventListener("DOMContentLoaded",ajustar);window.addEventListener("load",ajustar);window.addEventListener("beforeprint",ajustar);})();<\/script>';
   // Documento con el formato del Excel «LIQUIDACIÓN DE CAJA CHICA» (CP-FO-14 v01): horizontal, 24 filas, total, firmas y fechas
   function docCaja(d){
-    var filas = d.filas || [], n = Math.max(24, filas.length), rows = '';
+    var filas = d.filas || [], n = filas.length, rows = '';   // CAJA-1HOJA: sin filas vacías de relleno (antes siempre 24)
     for(var i = 0; i < n; i++){
       var f = filas[i];
       rows += f ? '<tr><td class="c">' + (i + 1) + '</td><td>' + esc(f[0]) + '</td><td class="n">' + lps(f[1]) + '</td><td>' + esc(f[2]) + '</td><td class="c">' + esc(fIso(f[3])) + '</td><td>' + esc(String(f[4]).toUpperCase()) + '</td><td>' + esc(f[5]) + '</td></tr>'
@@ -19511,6 +19517,7 @@ window._nxExcelConLogo = function(wbX, archivo){
       + '.ctl{border:1px solid #333;font-size:8.5pt;padding:4px 7px;line-height:1.55}'
       + 'table{width:100%;border-collapse:collapse}th,td{border:1px solid #444;padding:1px 5px;height:14px;font-size:8.5pt}th{background:#d9e1f2;font-size:9pt}'
       + '.n{text-align:right;white-space:nowrap}.c{text-align:center}.tot td{font-weight:bold;background:#eef2f8}'
+      + 'td{white-space:nowrap}@media print{body{padding:0}}'   // CAJA-1HOJA
       + '.firmas{display:grid;grid-template-columns:1fr 1fr;gap:70px;margin:16px 50px 0}.fb{text-align:center}.fb .esp{height:64px;display:flex;align-items:flex-end;justify-content:center}'
       + '.fb .nm{border-top:1px solid #333;padding-top:3px;font-size:9.5pt;min-height:13px}.fb .lb{font-weight:bold;font-size:9pt}'
       + '.fh{display:grid;grid-template-columns:1fr 1fr;gap:70px;margin:8px 50px 0;font-weight:bold;font-size:9pt}.fh span{font-weight:normal}'
@@ -19518,12 +19525,12 @@ window._nxExcelConLogo = function(wbX, archivo){
       + '</style></head><body><button class="no-print btn-print" onclick="window.print()">🖨 Imprimir / Guardar como PDF</button>'
       + '<div class="enc"><div>' + (logo() ? '<img src="' + LOGO_TOKEN + '" alt="MONTASA">' : '') + '</div><div class="tit"><h1>LIQUIDACIÓN DE CAJA CHICA</h1><div>EMPRESA : ' + esc(d.empresa) + '</div></div>'
       + '<div class="ctl">Código: CP-FO-14<br>Versión: 01<br>Fecha: 18/06/2024</div></div>'
-      + '<table><tr><th style="width:28px">No</th><th>Nombre del Proveedor</th><th style="width:95px">Monto</th><th style="width:140px"># de Factura</th><th style="width:80px">Fecha de Factura</th><th style="width:100px">Depto.</th><th style="width:25%">Observación</th></tr>'
+      + '<table class="cc-tabla"><tr><th style="width:28px">No</th><th>Nombre del Proveedor</th><th style="width:95px">Monto</th><th style="width:140px"># de Factura</th><th style="width:80px">Fecha de Factura</th><th style="width:100px">Depto.</th><th style="width:25%">Observación</th></tr>'
       + rows + '<tr class="tot"><td></td><td>TOTAL REEMBOLSO DE CAJA CHICA</td><td class="n">' + lps(d.total) + '</td><td colspan="4"></td></tr></table>'
       + '<div class="firmas"><div class="fb"><div class="esp">' + (elabConFirma(d.elaborador) ? ELAB_TOKEN : '') + '</div><div class="nm">' + esc(String(d.elaborador || '').toUpperCase()) + '</div><div class="lb">Firma y Nombre de Elaborador</div></div>'
       + '<div class="fb"><div class="esp"><!--NX-ACUSE-FIRMA--></div><div class="nm"><!--NX-ACUSE-NOMBRE--></div><div class="lb">Firma y Nombre de Recibido</div></div></div>'
       + '<div class="fh"><div>Fecha y hora Entregado: <span><!--NX-ACUSE-ENTREGADO--></span></div><div>Fecha y hora Recibido: <span><!--NX-ACUSE-HORA--></span></div></div>'
-      + '<div class="pie">© Derechos Reservados Montacargas, S. A</div></body></html>';
+      + '<div class="pie">© Derechos Reservados Montacargas, S. A</div>' + AJUSTE_CAJA + '</body></html>';
   }
   function chip(ctx){
     var a = acuseDe(ctx), n = acusesDe(ctx.tipo, ctx.doc).length;
