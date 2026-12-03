@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='b4af4a4b29ff';
+  var APP_VERSION='1a374f4c03f1';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -10118,6 +10118,7 @@ function _buildDetallePC(x, eq, eqLabel, estRaw, tecnicos, horas, tiempos, ESTAD
 
   if(estRaw==='Completado'){
     d += `<button onclick="event.stopPropagation();_reabrirOrdenMant('${isPrev?'prev':'corr'}','${_idS(x.id)}')" style="width:100%;padding:9px;background:#eaf2fb;color:#1a4a8a;border:1px solid #b9d2ef;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">🔓 Editar orden (PIN)</button>`;
+    d += `<button onclick="event.stopPropagation();_mantCorregirHoro('${isPrev?'prev':'corr'}','${_idS(x.id)}')" style="width:100%;padding:9px;background:#eaf2fb;color:#1a4a8a;border:1px solid #b9d2ef;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">✏️ Corregir horómetro (PIN)</button>`;   // (2026-12-03, NX-HORO-ORDEN)
     d += `<button onclick="event.stopPropagation();copiarImagenOrden('${isPrev?'preventivo':'correctivo'}','${_idS(x.id)}')" style="width:100%;padding:9px;background:#2d6a2d;color:white;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">📄 Compartir PDF</button>`;
     d += `<button onclick="event.stopPropagation();eliminarDelHistorial('${isPrev?'prev':'corr'}','${_idS(x.id)}')" style="width:100%;padding:9px;background:#fdeaea;color:#c00;border:none;border-radius:6px;font-size:13px;font-weight:600;cursor:pointer">🗑 Eliminar</button>`;
   } else {
@@ -17521,7 +17522,7 @@ function _spPadreBanner(){
   var M = {
     abrirViaticos: 'azul', verViaticosResumen: 'azul', verChecklistPDFGer: 'azul', _srVerModal: 'azul',
     abrirValeMant: 'vale', abrirValeGerencia: 'vale', abrirValeLG: 'vale',
-    _reabrirOrdenMant: 'editar', _reabrirOrdenLogGer: 'editar', editarOrdenHistorial: 'editar', editarOrden: 'editar', editarOrdenCerradaLog: 'editar', _cliCorregir: 'editar',
+    _reabrirOrdenMant: 'editar', _reabrirOrdenLogGer: 'editar', editarOrdenHistorial: 'editar', editarOrden: 'editar', editarOrdenCerradaLog: 'editar', _cliCorregir: 'editar', _mantCorregirHoro: 'editar',
     copiarImagenOrden: 'verde', compartirPDFOrden: 'verde', compartirSolRepuesto: 'verde', _gpsCompartirLink: 'verde',
     eliminarDelHistorial: 'rojo', _elimLG: 'rojo', _elimRV: 'rojo', _elimEV: 'rojo', _elimSP: 'rojo', eliminarPreventivo: 'rojo', eliminarCorrectivo: 'rojo', _eliminarOrdenLog: 'rojo',
     _spLigarDesde: 'morado',
@@ -20931,6 +20932,73 @@ async function _mantCompartirAviso(equipoId){
   _mantCompartirAviso._nx10 = 1;
   window._nxAvisoAnterior = anterior; window._nxAvisoLogo = logoNexo;   // para pruebas
   try{ logoNexo(); }catch(e){}   // se prepara al abrir: al compartir ya está listo
+})();
+</script>
+<script>
+// ══ CORREGIR EL HORÓMETRO DE UNA ORDEN COMPLETADA (2026-12-03, Miguel; NX-HORO-ORDEN) ══ (igual que Gerencia MH, b983423)
+// Caso GR-01: la correctiva MH-0133 guardó 592000 km (un cero de más). Solo Gerencia, con PIN. Corrige la orden (preventivos/correctivos)
+// y su copia del historial (ordenesCerradas, mismo id) y deja la marca horometroCorregido {ts, quien, antes}. Si la ficha del equipo tiene
+// el MISMO número equivocado, también se corrige. En vehículos el número es km (la ficha guarda horometro y kilometraje).
+// Se guarda con saveDB (el sincronizador sube solo el campo cambiado). El aviso de mantenimiento se recalcula.
+(function(){
+  function num(v){ var n = parseFloat(String(v == null ? '' : v).replace(/,/g, '')); return isNaN(n) ? null : n; }
+  function fmt(n){ return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
+  function esc(t){ return window._x ? window._x(t) : String(t == null ? '' : t); }
+  function quien(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim() || 'Gerencia'; }
+  window._mantCorregirHoro = function(tipo, id){
+    var lista = tipo === 'prev' ? (DB.preventivos || []) : (DB.correctivos || []);
+    var o = lista.find(function(x){ return x && x.id === id; }) || null;
+    var copias = (DB.ordenesCerradas || []).filter(function(x){ return x && x.id === id; });
+    if(!o && !copias.length){ toast('Orden no encontrada', true); return; }
+    var ref = o || copias[0], corr = ref.correlativo || '', antes = num(ref.horometro);
+    var eq = ref.equipoId ? ((DB.equipos || []).find(function(e){ return e && e.id === ref.equipoId; }) || null) : null;
+    var codigo = eq ? (eq.codigo || '') : String(ref.equipo || '').split(/\s+[–-]\s+/)[0];
+    var ficha = eq ? num(eq.horometro) : null, esVeh = !!(eq && eq.esVehiculo), U = esVeh ? 'km' : 'hrs', QUE = esVeh ? 'kilometraje' : 'horómetro';
+    var viejo = document.getElementById('nx-horo-ov'); if(viejo) viejo.remove();
+    var ov = document.createElement('div'); ov.id = 'nx-horo-ov';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9000;display:flex;align-items:center;justify-content:center;padding:20px';
+    var fila = function(t, v){ return '<div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;padding:6px 0;border-top:1px solid #eee"><span>' + t + '</span><b style="color:#1a1a18">' + v + '</b></div>'; };
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:20px;max-width:380px;width:100%;box-sizing:border-box">'
+      + '<div style="font-weight:800;color:#1f3864;font-size:16px;margin-bottom:2px">✏️ Corregir ' + QUE + '</div>'
+      + '<div style="font-size:12.5px;color:#55534b;margin-bottom:12px"><b>' + esc(corr || 'Orden') + '</b>' + (codigo ? ' · ' + esc(codigo) : '') + ' · ' + (tipo === 'prev' ? 'Preventivo' : 'Correctivo') + (esVeh ? ' · vehículo (km)' : '') + '</div>'
+      + fila((esVeh ? 'Kilometraje' : 'Horómetro') + ' de la orden', antes != null ? fmt(antes) + ' ' + U : 'sin ' + QUE)
+      + (eq ? fila('Ficha del equipo', ficha != null ? fmt(ficha) + ' ' + U : '—') : '')
+      + '<div style="height:10px"></div>'
+      + '<label style="font-size:12.5px;font-weight:700;color:#1f3864">' + (esVeh ? 'Kilometraje correcto (km)' : 'Horómetro correcto (hrs)') + '</label>'
+      + '<input id="nx-horo-val" type="number" inputmode="decimal" step="any" value="' + (antes != null ? esc(antes) : '') + '" style="width:100%;box-sizing:border-box;padding:12px;border:1.5px solid #2d6a9f;border-radius:8px;font-size:17px;font-weight:800;text-align:right;margin:4px 0 14px">'
+      + '<div style="display:flex;gap:8px"><button data-x="1" style="flex:1;padding:12px;background:#eee;border:none;border-radius:8px;font-weight:700;cursor:pointer">Cancelar</button>'
+      + '<button data-ok="1" style="flex:2;padding:12px;background:#1f3864;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer">💾 Guardar (PIN)</button></div></div>';
+    document.body.appendChild(ov);
+    var inp = ov.querySelector('#nx-horo-val'); setTimeout(function(){ try{ inp.focus(); inp.select(); }catch(e){} }, 50);
+    ov.addEventListener('click', function(ev){
+      if(ev.target === ov || ev.target.closest('[data-x]')){ ov.remove(); return; }
+      if(!ev.target.closest('[data-ok]')) return;
+      var n = num(inp.value);
+      if(n == null || n < 0){ toast('Escribe un número válido', true); return; }
+      if(antes != null && Math.abs(n - antes) < 0.0001){ toast('Es el mismo número: no hay nada que corregir', true); return; }
+      if(ficha && n > ficha * 2 && (n - ficha) > (esVeh ? 5000 : 500) && !confirm('⚠️ ' + fmt(n) + ' ' + U + ' es mucho MAYOR que la ficha del equipo (' + fmt(ficha) + ' ' + U + ').\n¿Es correcto?')) return;
+      var conFicha = !!(eq && antes != null && ficha != null && Math.abs(ficha - antes) < 0.0001);
+      var msg = '¿Corregir el ' + QUE + ' de la orden ' + corr + (codigo ? ' (' + codigo + ')' : '') + '?\n\n'
+        + 'Antes: ' + (antes != null ? fmt(antes) + ' ' + U : 'sin ' + QUE) + ' → Ahora: ' + fmt(n) + ' ' + U + '\n\n'
+        + '• Se corrige la orden' + (copias.length && o ? ' y su copia del historial' : '') + '.\n'
+        + (eq ? (conFicha ? '• La ficha del equipo también pasa a ' + fmt(n) + ' ' + U + ' (tenía el mismo número).\n' : '• La ficha del equipo no cambia (' + (ficha != null ? fmt(ficha) + ' ' + U : 'sin ' + QUE) + ').\n') : '')
+        + '• El aviso de mantenimiento se recalcula.';
+      if(!confirm(msg)) return;
+      ov.remove();
+      solicitarPINAccion(function(){
+        var marca = { ts: Date.now(), quien: quien(), antes: ref.horometro == null ? null : ref.horometro }, txt = String(n);
+        [o].concat(copias).forEach(function(x){ if(!x) return; x.horometro = txt; x.horometroCorregido = { ts: marca.ts, quien: marca.quien, antes: marca.antes }; });
+        if(conFicha){
+          eq.horometro = txt;
+          if(esVeh && num(eq.kilometraje) === antes) eq.kilometraje = txt;
+        }
+        saveDB();
+        try{ renderHistorial(); }catch(e){}
+        try{ renderNotificacionesTab(); }catch(e){} try{ renderDashboard(); }catch(e){}
+        toast('✏️ ' + (esVeh ? 'Kilometraje' : 'Horómetro') + ' de ' + (corr || 'la orden') + ' corregido: ' + fmt(n) + ' ' + U + (conFicha ? ' · ficha actualizada' : ''));
+      }, '✏️ Corregir ' + QUE + ' de ' + (corr || 'la orden'), 'Ingresa tu PIN para guardar la corrección');
+    });
+  };
 })();
 </script>
 </body>
