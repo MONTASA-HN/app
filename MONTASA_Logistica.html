@@ -416,7 +416,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='0847c4f85883';
+  var APP_VERSION='d402bbe9ad60';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1573,7 +1573,7 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
   try{ var g = JSON.parse(localStorage.getItem(CL) || 'null'); if(g){ DIRP.montasa = g.montasa || null; DIRP.monhaco = g.monhaco || null; } }catch(e){}
   function raiz(){ return window._nxRaiz || ((window._NX_EMP === 'monhaco' || /MONHACO_/i.test(location.pathname)) ? 'monhaco' : 'montasa'); }
   function otra(){ return raiz() === 'montasa' ? 'monhaco' : 'montasa'; }
-  function tiene(p, r){ return Array.isArray(p.roles) && p.roles.indexOf(r) >= 0; }
+  function tiene(p, r){ return Array.isArray(p.roles) && (p.roles.indexOf(r) >= 0 || (r === 'mot' && p.roles.indexOf('grua') >= 0)); }   // (NX-COM-0008) grúa o camión = también motorista en las listas
   // nombre aceptable: texto corto, sin signos que puedan romper una lista o colarse como código
   function limpio(n){ return typeof n === 'string' && n.length >= 2 && n.length <= 60 && n === n.trim() && !/[<>"'`&\\;{}()=]/.test(n) && n !== '__proto__' && n !== 'constructor' && n !== 'prototype'; }
   // mismos filtros que el bloque de personal, con la regla de la empresa de la PERSONA (en MONHACO manejan los técnicos)
@@ -1763,7 +1763,7 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
       a = (a || []).concat(Object.keys(extraMT).map(function(k){ return extraMT[k]; }).filter(function(p){ return p && p.n && ya.indexOf(p.n) < 0; }).map(function(p){ return { n: p.n, roles: (p.roles || []).slice(), mt: true }; })); }
     return a;
   }
-  function es(p, r){ return (p.roles || []).indexOf(r) >= 0; }
+  function es(p, r){ var l = p.roles || []; return l.indexOf(r) >= 0 || (r === 'mot' && l.indexOf('grua') >= 0); }   // (NX-COM-0008) quien maneja grúa o camión sale donde salen los motoristas
   var FILTROS = {
     tec: function(p){ return es(p, 'tec') || es(p, 'jefe') || es(p, 'op') || es(p, 'mot') || es(p, 'mant'); },   // (2026-10-29) mant: solo para elegir en órdenes   // (2026-10-16) operadores y motoristas también en órdenes de mantenimiento
     tecPuro: function(p){ return es(p, 'tec') || es(p, 'jefe'); },                   // solo técnicos: Agenda y Productividad                       // órdenes de mantenimiento
@@ -2103,7 +2103,22 @@ function _valeNombresTodos(o){
     ['operador','operador2','operador3','operador4','operador5'].forEach(function(k){ if(o[k]) add(o[k]); });
     if(o.motorista) add(o.motorista);
   }
-  return out;
+  return _valeUnico(o) ? _valeSinRepetir(o, out) : out;   // (NX-COM-0008)
+}
+// (NX-COM-0008, Miguel 03/12) Una persona que va dos veces en la orden (p. ej. de Operador y de Motorista) recibe UN vale y firma UNA vez.
+// Solo en vales NUEVOS: si la orden ya tiene vales guardados antes de este cambio (sin la marca «unico»), se cuentan como siempre para que
+// su monto no cambie (Miguel: los vales viejos se quedan como están). Homónimos: si la orden trae dos fichas distintas con ese nombre
+// (o.asignados), o el nombre es de dos fichas y la orden no dice cuál, NO se juntan.
+function _valeUnico(o){ var v = (o && o.vales) || []; if(!Array.isArray(v)) v = Object.keys(v).map(function(k){ return v[k]; }); return v.every(function(x){ return !x || x.unico; }); }
+function _valeMarca(o, v){ if(v && _valeUnico(o)) v.unico = 1; return v; }
+function _valeSinRepetir(o, nombres){
+  var cupo = {}, vistos = {};
+  (Array.isArray(o.asignados) ? o.asignados : []).forEach(function(a){ if(a && a.n) cupo[a.n] = (cupo[a.n] || 0) + 1; });
+  return nombres.filter(function(n){
+    vistos[n] = (vistos[n] || 0) + 1; if(vistos[n] === 1) return true;
+    if(cupo[n]) return vistos[n] <= cupo[n];   // la orden dice cuántas fichas distintas llevan ese nombre
+    if(typeof window._nxFichasDe === 'function' && window._nxFichasDe(n).length > 1) return true;   // nombre de dos fichas y sin dato: no se junta
+    return false; });
 }
 // ── PERSONAS CON DERECHO AL VALE (2026-10-26, pedido de Miguel) ── En la ventana del vale se puede desmarcar a quien no le toca.
 // Se guarda en cada entrada del vale como `sin: [nombres]`; mientras la ventana está abierta manda la selección en pantalla.
@@ -3585,7 +3600,7 @@ function guardarValeLG(ordenId){
     const _np = _valePersonasDe(orden);
     orden.vales = ['desayuno','almuerzo','cena','media_noche'].filter(t=>{
       const cb = document.getElementById('vlg-'+t); return cb && cb.checked;
-    }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vlg-'+t)); for(var i = 0; i < n; i++) acc.push({tipo:t,monto:montos[t]*_np,personas:_np}); return acc; }, []);   // (2026-10-26) × cantidad
+    }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vlg-'+t)); for(var i = 0; i < n; i++) acc.push(_valeMarca(orden, {tipo:t,monto:montos[t]*_np,personas:_np})); return acc; }, []);   // (2026-10-26) × cantidad
   _valePonerSin(orden);   // (2026-10-26) personas sin vale
     saveDB();
     if(window._fbDB && window._fbReady){
@@ -3767,6 +3782,17 @@ function _logOperadorExtra(sel, id, campo){
 function actualizarLog(id, campo, valor){
   const o = (DB.logistica||[]).find(x=>x&&x.id===id);
   if(!o) return;
+  // (NX-COM-0008) En ENTREGA, RETIRO y RENTA la misma persona no va dos veces: elegirla de Motorista la quita de Operador (los demás operadores
+  // suben un puesto: en entrega y retiro solo se ve el primero) y no se elige de Operador a quien ya es Motorista. Compras y apoyo siguen como siempre.
+  if(o.tipoLogistica==='entrega' || o.tipoLogistica==='retiro' || o.tipoLogistica==='renta'){
+    const _ks = ['operador','operador2','operador3','operador4','operador5'];
+    if(campo==='motorista' && valor && _ks.some(k=>o[k]===valor)){
+      const _resto = _ks.map(k=>o[k]).filter(v=>v && v!==valor);
+      _ks.forEach((k,i)=>{ if(i<_resto.length) o[k] = _resto[i]; else if(o[k]) o[k] = ''; });
+      toast(valor+' queda solo como Motorista (se quitó de Operador)'); setTimeout(function(){ openSubgrupos.add('cb-log-'+id); renderOrdenesLog(); }, 0);
+    }
+    if(_ks.indexOf(campo)>=0 && valor && valor===o.motorista){ alert('⚠️ '+valor+' ya va como Motorista en esta orden.'); openSubgrupos.add('cb-log-'+id); renderOrdenesLog(); return; }
+  }
   if(campo==='fechaFin' && valor && o.fechaInicio){
     const err = validarFechasOrden(o.fechaInicio, valor);
     if(err){ alert('⚠️ '+err); return; }
@@ -7869,6 +7895,15 @@ function _findesSync(){
     var c = e.target.closest && e.target.closest('.nx-mant-card[data-nx-mant]'); if(!c) return;
     var p = c.getAttribute('data-nx-mant').split('|'); abrirMant(p[0], p[1], p.slice(2).join('|'), c.getAttribute('data-corr'));
   });
+})();
+</script>
+<script>
+// (NX-COM-0008) Los vales que calcula la app sola (al cerrar la orden o al abrir la ventana del vale) se crean SOLO en órdenes que todavía no
+// tienen vale: se marcan como nuevos («unico») para que una persona repetida en la orden cuente una vez (ver _valeSinRepetir).
+(function(){
+  ['calcularVales', '_calcularValesMT'].forEach(function(nombre){ var f; try{ f = eval(nombre); }catch(e){ return; } if(typeof f !== 'function' || f._nxUnico) return;
+    var g = function(){ var r = f.apply(this, arguments); if(Array.isArray(r)) r.forEach(function(v){ if(v && typeof v === 'object') v.unico = 1; }); return r; };
+    g._nxUnico = 1; try{ eval(nombre + ' = g'); }catch(e){} });
 })();
 </script>
 </body>

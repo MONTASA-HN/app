@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='009a243d2385';
+  var APP_VERSION='123a344473c9';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1766,7 +1766,7 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
   try{ var g = JSON.parse(localStorage.getItem(CL) || 'null'); if(g){ DIRP.montasa = g.montasa || null; DIRP.monhaco = g.monhaco || null; } }catch(e){}
   function raiz(){ return window._nxRaiz || ((window._NX_EMP === 'monhaco' || /MONHACO_/i.test(location.pathname)) ? 'monhaco' : 'montasa'); }
   function otra(){ return raiz() === 'montasa' ? 'monhaco' : 'montasa'; }
-  function tiene(p, r){ return Array.isArray(p.roles) && p.roles.indexOf(r) >= 0; }
+  function tiene(p, r){ return Array.isArray(p.roles) && (p.roles.indexOf(r) >= 0 || (r === 'mot' && p.roles.indexOf('grua') >= 0)); }   // (NX-COM-0008) grúa o camión = también motorista en las listas
   // nombre aceptable: texto corto, sin signos que puedan romper una lista o colarse como código
   function limpio(n){ return typeof n === 'string' && n.length >= 2 && n.length <= 60 && n === n.trim() && !/[<>"'`&\\;{}()=]/.test(n) && n !== '__proto__' && n !== 'constructor' && n !== 'prototype'; }
   // mismos filtros que el bloque de personal, con la regla de la empresa de la PERSONA (en MONHACO manejan los técnicos)
@@ -1802,6 +1802,8 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
     emps = unicos(c.map(function(x){ return x.emp; })); return emps.length === 1 ? emps[0] : '';
   };
   window._nxEmpEtq = function(n){ return ETQ[window._nxEmpDe(n)] || ''; };
+  // (NX-COM-0008) Roles de una ficha en el directorio (null si la ficha no está): para reconocer al motorista de grúa o camión
+  window._nxRolesDe = function(raiz, empId){ var d = DIRP[raiz]; if(!d || typeof d !== 'object' || !Object.prototype.hasOwnProperty.call(d, empId)) return null; var p = d[empId]; return p && Array.isArray(p.roles) ? p.roles.slice() : []; };
   // (2026-11-24) Ficha de un nombre: { empId, raiz } en la empresa que da _nxEmpDe; null si no se sabe o si hay dos fichas con ese nombre
   window._nxFichaDe = function(n, fecha){ var emp = window._nxEmpDe(n, fecha); if(emp !== 'montasa' && emp !== 'monhaco') return null; var d = DIRP[emp] || {}, nm = String(n || '').trim();
     var ids = Object.keys(d).filter(function(k){ var p = d[k]; return p && limpio(p.n) && p.n === nm; }); return ids.length === 1 ? { empId: ids[0], raiz: emp } : null; };
@@ -2020,7 +2022,7 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
       a = (a || []).concat(Object.keys(extraMT).map(function(k){ return extraMT[k]; }).filter(function(p){ return p && p.n && ya.indexOf(p.n) < 0; }).map(function(p){ return { n: p.n, roles: (p.roles || []).slice(), mt: true }; })); }
     return a;
   }
-  function es(p, r){ return (p.roles || []).indexOf(r) >= 0; }
+  function es(p, r){ var l = p.roles || []; return l.indexOf(r) >= 0 || (r === 'mot' && l.indexOf('grua') >= 0); }   // (NX-COM-0008) quien maneja grúa o camión sale donde salen los motoristas
   var FILTROS = {
     tec: function(p){ return es(p, 'tec') || es(p, 'jefe') || es(p, 'op') || es(p, 'mot') || es(p, 'mant'); },   // (2026-10-29) mant: solo para elegir en órdenes   // (2026-10-16) operadores y motoristas también en órdenes de mantenimiento
     tecPuro: function(p){ return es(p, 'tec') || es(p, 'jefe'); },                   // solo técnicos: Agenda y Productividad                       // órdenes de mantenimiento
@@ -13215,7 +13217,22 @@ function _valeNombresTodos(o){
     ['operador','operador2','operador3','operador4','operador5'].forEach(function(k){ if(o[k]) add(o[k]); });
     if(o.motorista) add(o.motorista);
   }
-  return out;
+  return _valeUnico(o) ? _valeSinRepetir(o, out) : out;   // (NX-COM-0008)
+}
+// (NX-COM-0008, Miguel 03/12) Una persona que va dos veces en la orden (p. ej. de Operador y de Motorista) recibe UN vale y firma UNA vez.
+// Solo en vales NUEVOS: si la orden ya tiene vales guardados antes de este cambio (sin la marca «unico»), se cuentan como siempre para que
+// su monto no cambie (Miguel: los vales viejos se quedan como están). Homónimos: si la orden trae dos fichas distintas con ese nombre
+// (o.asignados), o el nombre es de dos fichas y la orden no dice cuál, NO se juntan.
+function _valeUnico(o){ var v = (o && o.vales) || []; if(!Array.isArray(v)) v = Object.keys(v).map(function(k){ return v[k]; }); return v.every(function(x){ return !x || x.unico; }); }
+function _valeMarca(o, v){ if(v && _valeUnico(o)) v.unico = 1; return v; }
+function _valeSinRepetir(o, nombres){
+  var cupo = {}, vistos = {};
+  (Array.isArray(o.asignados) ? o.asignados : []).forEach(function(a){ if(a && a.n) cupo[a.n] = (cupo[a.n] || 0) + 1; });
+  return nombres.filter(function(n){
+    vistos[n] = (vistos[n] || 0) + 1; if(vistos[n] === 1) return true;
+    if(cupo[n]) return vistos[n] <= cupo[n];   // la orden dice cuántas fichas distintas llevan ese nombre
+    if(typeof window._nxFichasDe === 'function' && window._nxFichasDe(n).length > 1) return true;   // nombre de dos fichas y sin dato: no se junta
+    return false; });
 }
 // ── PERSONAS CON DERECHO AL VALE (2026-10-26, pedido de Miguel) ── En la ventana del vale se puede desmarcar a quien no le toca.
 // Se guarda en cada entrada del vale como `sin: [nombres]`; mientras la ventana está abierta manda la selección en pantalla.
@@ -13419,7 +13436,7 @@ function _ejecutarGuardarVale(){
   const _np = _valePersonasDe(orden);
   orden.vales = ['desayuno','almuerzo','cena','media_noche'].filter(t=>{
     const cb = document.getElementById('vc-'+t); return cb && cb.checked;
-  }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vc-'+t)); for(var i = 0; i < n; i++) acc.push({tipo:t,monto:montos[t]*_np,personas:_np}); return acc; }, []);   // (2026-10-26) × cantidad
+  }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vc-'+t)); for(var i = 0; i < n; i++) acc.push(_valeMarca(orden, {tipo:t,monto:montos[t]*_np,personas:_np})); return acc; }, []);   // (2026-10-26) × cantidad
   _valePonerSin(orden);   // (2026-10-26) personas sin vale
   try{ _cacheLocal(); }catch(e){}
   if(window._fbDB && window._fbReady){
@@ -13828,7 +13845,7 @@ function _ejecutarGuardarValeMant(){
   const _np = _valePersonasDe(orden);
   orden.vales = ['desayuno','almuerzo','cena','media_noche'].filter(t=>{
     const cb = document.getElementById('vcm-'+t); return cb && cb.checked;
-  }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vcm-'+t)); for(var i = 0; i < n; i++) acc.push({tipo:t,monto:montos[t]*_np,personas:_np}); return acc; }, []);   // (2026-10-26) × cantidad
+  }).reduce(function(acc, t){ var n = _nxCant(document.getElementById('vcm-'+t)); for(var i = 0; i < n; i++) acc.push(_valeMarca(orden, {tipo:t,monto:montos[t]*_np,personas:_np})); return acc; }, []);   // (2026-10-26) × cantidad
   _valePonerSin(orden);   // (2026-10-26) personas sin vale
   try{ _cacheLocal(); }catch(e){}
   if(window._fbDB && window._fbReady){
@@ -15062,12 +15079,13 @@ function _cliOrdenAlCerrar(o){
       + '<label>5. Fecha de nacimiento</label><input id="e-fn" type="date" value="' + esc(e.fechaNacimiento) + '">'
       + '<label>Felicitar en su cumpleaños como <span style="font-weight:400;color:#667085">(mensaje en todas las apps)</span></label><select id="e-trato"><option value="">— Sin indicar (mensaje neutro) —</option><option value="o"' + (e.trato === 'o' ? ' selected' : '') + '>Compañero</option><option value="a"' + (e.trato === 'a' ? ' selected' : '') + '>Compañera</option></select>'
       + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-top:10px"><input type="checkbox" id="e-enmant"' + (e.enMant ? ' checked' : '') + ' style="width:auto;margin:0"> 🔧 También aparece en órdenes de mantenimiento</label><div style="font-size:11px;color:#667085;margin:-2px 0 6px 26px">Se puede elegir en preventivos, correctivos y demás órdenes, sin contar en productividad ni en la Agenda.</div>'
+      + '<label style="display:flex;align-items:center;gap:8px;font-weight:600;margin-top:10px"><input type="checkbox" id="e-grua"' + (e.grua ? ' checked' : '') + ' style="width:auto;margin:0"> 🚛 Maneja grúa o camión</label><div style="font-size:11px;color:#667085;margin:-2px 0 6px 26px">Solo los motoristas de grúa o camión. Sale en la lista de motoristas; y en una entrega, un retiro o una renta con grúa creada desde la solicitud va como Motorista, no como Operador.</div>'   // (NX-COM-0008, Miguel 03/12)
       + (window._heHorarioHTML ? window._heHorarioHTML(R, e) : '')   // (2026-11-30) horario laboral (solo Gerencia; horas extras)
       + '<label>6. Contacto de emergencia</label><input id="e-cn" placeholder="Nombre" value="' + esc(ce.nombre) + '" autocomplete="off">'
       + '<div class="g2" style="margin-top:6px"><div><input id="e-cp" placeholder="Parentesco (opcional)" value="' + esc(ce.parentesco) + '" autocomplete="off"></div><div><input id="e-ct" type="tel" placeholder="Teléfono del contacto" value="' + esc(ce.telefono) + '" autocomplete="off"></div></div>'
       + '<label>7. Dirección de vivienda (opcional)</label><textarea id="e-dir" rows="2">' + esc(e.direccion) + '</textarea>',
       function(w){
-        var d = { nombreCompleto: val(w, 'e-nom').replace(/\s+/g, ' '), cargo: val(w, 'e-cargo'), nombreOrdenes: val(w, 'e-nord').replace(/\s+/g, ' '), identidad: fmtIdentidad(val(w, 'e-id')), telefono: fmtTel(val(w, 'e-tel')), cuentaBancaria: soloDigitos(val(w, 'e-cta')), fechaNacimiento: val(w, 'e-fn'), trato: val(w, 'e-trato'), enMant: !!(w.querySelector('#e-enmant') && w.querySelector('#e-enmant').checked),   // (2026-10-29)
+        var d = { nombreCompleto: val(w, 'e-nom').replace(/\s+/g, ' '), cargo: val(w, 'e-cargo'), nombreOrdenes: val(w, 'e-nord').replace(/\s+/g, ' '), identidad: fmtIdentidad(val(w, 'e-id')), telefono: fmtTel(val(w, 'e-tel')), cuentaBancaria: soloDigitos(val(w, 'e-cta')), fechaNacimiento: val(w, 'e-fn'), trato: val(w, 'e-trato'), enMant: !!(w.querySelector('#e-enmant') && w.querySelector('#e-enmant').checked), grua: !!(w.querySelector('#e-grua') && w.querySelector('#e-grua').checked),   // (2026-10-29)
          
           contactoEmergencia: { nombre: val(w, 'e-cn'), parentesco: val(w, 'e-cp'), telefono: fmtTel(val(w, 'e-ct')) }, direccion: val(w, 'e-dir') };
         var _hor = window._heHorarioLeer ? window._heHorarioLeer(w) : undefined; if(_hor === false) return;   // (2026-11-30) horario laboral
@@ -15165,10 +15183,11 @@ function _cliOrdenAlCerrar(o){
     if(/GERENTE|SUPERVISOR|JEFE(?! DE TALLER)/.test(c)) r.push('aviso');
     return r;
   }
-  var NOMBRE_ROL = { tec: 'Mantenimiento', jefe: 'Jefe de taller', op: 'Operador', mot: 'Motorista', aviso: 'Recibe avisos' };
+  var NOMBRE_ROL = { tec: 'Mantenimiento', jefe: 'Jefe de taller', op: 'Operador', mot: 'Motorista', aviso: 'Recibe avisos', grua: '🚛 Grúa o camión' };   // (NX-COM-0008) grua
   // cum (MM-DD, sin año) y t (o/a) son para el mensaje de cumpleaños de todas las apps (2026-10-25, pedido de Miguel).
   function entradaPlantilla(e){ var r = { n: e.nombreOrdenes || nombreOrdenesAuto(e.nombreCompleto), nc: e.nombreCompleto || '', c: e.cargo || '', roles: rolesDeCargo(e.cargo), tel: e.telefono || '' };
     if(e.enMant && ['tec', 'jefe', 'op', 'mot'].every(function(x){ return r.roles.indexOf(x) < 0; })) r.roles.push('mant');   // (2026-10-29) casilla de Personal
+    if(e.grua && r.roles.indexOf('grua') < 0) r.roles.push('grua');   // (NX-COM-0008) casilla «Maneja grúa o camión»
     var m = String(e.fechaNacimiento || '').match(/^\d{4}-(\d{2})-(\d{2})/); if(m) r.cum = m[1] + '-' + m[2];
     if(e.trato === 'o' || e.trato === 'a') r.t = e.trato;
     return r; }
@@ -19002,11 +19021,45 @@ window._nxExcelConLogo = function(wbX, archivo){
       if(r && !vistos[r.raiz + '/' + r.empId]){ vistos[r.raiz + '/' + r.empId] = 1; out.push(r); } });
     return out; };
   function nombres(o){ var l = []; CAMPOS.forEach(function(k){ var v = o[k]; (Array.isArray(v) ? v : String(v || '').split(',')).forEach(function(s){ s = String(s || '').trim(); if(s && l.indexOf(s) < 0) l.push(s); }); }); return l; }
+  // ── (NX-COM-0008, Miguel 03/12) MOTORISTA DE GRÚA O CAMIÓN ──
+  // Son los que tienen la casilla «🚛 Maneja grúa o camión» en Personal (rol 'grua'). En una ENTREGA, un RETIRO o una RENTA CON GRÚA,
+  // si se marcó a uno de ellos va como Motorista y no como Operador (una sola vez en la orden). Si se marcaron los dos, se pregunta quién
+  // maneja ANTES de crear la orden; el otro queda de Operador. Renta sin grúa, compras y apoyo a mantenimiento siguen como siempre.
+  window._nxEsGrua = function(x){
+    if(!x || !x.n) return false; var roles = null, m = /^(montasa|monhaco)\/(.+)$/.exec(String(x.ficha || ''));
+    if(m && typeof window._nxRolesDe === 'function') roles = window._nxRolesDe(m[1], m[2]);
+    if(roles === null && typeof window._nxFichaDe === 'function' && typeof window._nxRolesDe === 'function'){ var f = window._nxFichaDe(x.n); if(f) roles = window._nxRolesDe(f.raiz, f.empId); }
+    if(roles === null && typeof window._nxPersonas === 'function'){ var ps = window._nxPersonas().filter(function(p){ return p.n === x.n; }); if(ps.length === 1) roles = ps[0].roles; }
+    return (roles || []).indexOf('grua') >= 0; };
+  window._nxGruaAplica = function(o){ return !!o && (o.tipoLogistica === 'entrega' || o.tipoLogistica === 'retiro' || (o.tipoLogistica === 'renta' && !!o.vehiculoRentaId)); };
+  // Marcados los dos en el formulario: muestra «¿Quién maneja?» y devuelve true; al elegir llama sigue(persona). Si no, devuelve false.
+  window._nxGruaElegir = function(pre, sigue){
+    var tb = document.getElementById('sol-tipo-B'), ta = document.getElementById('sol-tipo');   // el formulario visible (como ajustarApoyo)
+    var t = (tb && tb.offsetParent !== null && tb.value) ? tb.value : (ta ? ta.value : '');
+    var aplica = t === 'entrega' || t === 'retiro' || (t === 'renta' && typeof _gruaElegida === 'function' && !!_gruaElegida());
+    if(!aplica || !pre || !pre.log) return false;
+    var gr = pre.log.filter(window._nxEsGrua); if(gr.length < 2) return false;
+    var esc = function(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); };
+    var B = 'display:block;width:100%;box-sizing:border-box;margin:8px 0 0;padding:12px;border-radius:10px;font:inherit;font-size:15px;cursor:pointer;text-align:left;';
+    var v = document.createElement('div'); v.id = 'nx-grua-elegir';
+    v.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px';
+    v.innerHTML = '<div role="dialog" aria-modal="true" style="background:#fff;color:#1d2433;border-radius:14px;max-width:380px;width:100%;padding:18px;box-shadow:0 12px 32px rgba(0,0,0,.3)">'
+      + '<div style="font-weight:800;font-size:17px;color:#1f3864">🚛 ¿Quién maneja?</div>'
+      + '<div style="font-size:13px;color:#475467;margin:6px 0 4px">Marcaste a los dos motoristas de grúa o camión. Elige quién va como <b>Motorista</b>; el otro queda como Operador.</div>'
+      + gr.map(function(x, i){ return '<button type="button" data-i="' + i + '" style="' + B + 'border:1px solid #1f3864;background:#e8eef8;color:#1f3864;font-weight:700">🚛 ' + esc(x.n) + '</button>'; }).join('')
+      + '<button type="button" data-no="1" style="' + B + 'border:1px solid #c9d1dc;background:#fff;color:#475467">Cancelar (no se crea la orden)</button></div>';
+    v.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('button'); if(!b) return; v.remove(); if(b.hasAttribute('data-i')) sigue(gr[+b.getAttribute('data-i')]); });
+    document.body.appendChild(v); return true; };
   // Completa una orden recién creada con lo marcado (kind: 'mant' | 'log' | '')
   window._nxAsigAplicar = function(o, kind, lista){
     if(!o || typeof o !== 'object') return; var s = lista ? { tec: lista, log: lista } : sel; if(!s) return;
     var marc = kind === 'log' ? s.log : s.tec;
     if(kind === 'mant' && !String(o.tecnico || '').trim() && marc.length) o.tecnico = marc.map(function(x){ return x.n; }).filter(function(n, i, l){ return l.indexOf(n) === i; }).join(', ');
+    // (NX-COM-0008) entrega, retiro y renta con grúa: el motorista de grúa o camión marcado va de MOTORISTA, no de operador
+    if(kind === 'log' && marc.length && !String(o.motorista || '').trim() && window._nxGruaAplica(o)){
+      var gr = marc.filter(window._nxEsGrua), me = s.motElegido, mot = gr.length === 1 ? gr[0] : (me ? gr.filter(function(x){ return x.n === me.n && x.ficha === me.ficha; })[0] : null);
+      if(mot){ o.motorista = mot.n; marc = marc.filter(function(x){ return x !== mot; }); }
+    }
     if(kind === 'log' && marc.length && !['operador2', 'operador3', 'operador4', 'operador5'].some(function(k){ return String(o[k] || '').trim(); })){
       var ops = []; if(String(o.operador || '').trim()) ops.push(String(o.operador).trim());
       marc.forEach(function(x){ if(ops.indexOf(x.n) < 0) ops.push(x.n); });
@@ -19018,7 +19071,10 @@ window._nxExcelConLogo = function(wbX, archivo){
     var as = window._nxAsigDe(elegidos); if(as.length) o.asignados = as;
   };
   function envolver(nombre){ var f; try{ f = eval(nombre); }catch(e){ return; } if(typeof f !== 'function' || f._nxAsig) return;
-    var g = function(){ sel = capturar(); var r; try{ r = f.apply(this, arguments); }catch(e){ sel = null; throw e; }
+    var g = function(){ var yo = this, args = arguments, pre = capturar();
+      // (NX-COM-0008) marcados los DOS motoristas de grúa o camión: primero se elige quién maneja y después se crea la orden
+      if(!g._nxMot && typeof window._nxGruaElegir === 'function' && window._nxGruaElegir(pre, function(x){ g._nxMot = x; try{ return g.apply(yo, args); }finally{ g._nxMot = null; } })) return;
+      sel = pre; sel.motElegido = g._nxMot || null; var r; try{ r = f.apply(this, arguments); }catch(e){ sel = null; throw e; }
       var fin = function(){ setTimeout(function(){ sel = null; orden = []; }, 0); }; if(r && typeof r.then === 'function') r.then(fin, fin); else fin(); return r; };
     g._nxAsig = 1; try{ eval(nombre + ' = g'); }catch(e){} }
   ['enviarSolicitudWA', 'copiarMensajeWA', '_spCrearDesdeSolicitud'].forEach(envolver);
@@ -20238,6 +20294,15 @@ window._nxExcelConLogo = function(wbX, archivo){
     if(JSON.stringify(antes || null) === JSON.stringify(h)) return Promise.resolve();
     return window._fbDB.ref('rrhh/horasExtrasGer/horarios/' + raiz + '/' + id).set(h).then(function(){ if(!HOR[raiz]) HOR[raiz] = {}; if(h) HOR[raiz][id] = h; else delete HOR[raiz][id]; refrescar(); });
   };
+})();
+</script>
+<script>
+// (NX-COM-0008) Los vales que calcula la app sola (al cerrar la orden o al abrir la ventana del vale) se crean SOLO en órdenes que todavía no
+// tienen vale: se marcan como nuevos («unico») para que una persona repetida en la orden cuente una vez (ver _valeSinRepetir).
+(function(){
+  ['calcularVales', '_calcularValesMT'].forEach(function(nombre){ var f; try{ f = eval(nombre); }catch(e){ return; } if(typeof f !== 'function' || f._nxUnico) return;
+    var g = function(){ var r = f.apply(this, arguments); if(Array.isArray(r)) r.forEach(function(v){ if(v && typeof v === 'object') v.unico = 1; }); return r; };
+    g._nxUnico = 1; try{ eval(nombre + ' = g'); }catch(e){} });
 })();
 </script>
 </body>
