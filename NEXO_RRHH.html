@@ -20,6 +20,8 @@
    "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js": "sha384-ZZ1pncU3bQe8y31yfZdMFdSpttDoPmOZg2wguVK9almUodir1PghgT0eY7Mrty8H",
    "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js": "sha384-TKzdYxq/t9UpLrJcIQu2hpfQg+oSoJVDkhWcS4zuzQmzQTBx5gSMhINXD2uGv0jw",
    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js": "sha384-NElt3Op+9NBMCYaef5HxeJmU4Xeard/Lku8ek6hoPTvYkQPh3zLIrJP7KiRocsxO",
+   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js": "sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==",
+   "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js": "sha512-BbrZ76UNZq5BhH7LL7pn9A4TKQpQeNCHOo65/akfelcIBbcVvYWOFQKPXIrykE3qZxYjmDX573oa4Ywsc7rpTw==",
    "https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js": "sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz"
   };
   function fijar(n){ try{ if(n && n.tagName === 'SCRIPT' && n.src && H[n.src] && !n.integrity){ n.integrity = H[n.src]; n.crossOrigin = 'anonymous'; } }catch(e){} }
@@ -52,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ef8f068938a3';
+  var APP_VERSION='b49ad50107f3';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -484,7 +486,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     // expediente
     var docs = docsDe(raiz, e.id);
     if((D[raiz]._sinAcceso || {}).docsIdx){ c.innerHTML = h + '<div class="card"><h3 style="margin:0">📁 Expediente</h3><div class="sub" style="margin-top:6px">🔒 Solo Recursos Humanos.</div></div>'; return; }
-    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">📁 Expediente · ' + ex.ok + '/' + ex.total + ' obligatorios</h3><button class="bt bp" data-a="doc-subir">⬆ Subir documento</button></div>'
+    h += '<div class="card"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><h3 style="margin:0">📁 Expediente · ' + ex.ok + '/' + ex.total + ' obligatorios</h3><div style="display:flex;gap:6px;flex-wrap:wrap"><button class="bt bp" data-a="doc-subir">⬆ Subir documento</button><button class="bt" data-a="doc-subir-varios">⬆ Subir varios documentos</button></div></div>'
       + (ex.faltan.length ? '<div class="sub" style="color:#b45309;margin-top:6px">Faltan: ' + ex.faltan.join(', ') + '</div>' : '<div class="sub" style="color:#1a7f37;margin-top:6px">✓ Expediente completo</div>')
       + (docs.length ? docs.map(function(d){ return '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #f0f2f5"><div style="min-width:0"><div style="font-weight:700;font-size:13.5px">' + (/pdf/.test(d.mime) ? '📄' : '🖼️') + ' ' + esc(d.tipo) + '</div>'
           + '<div class="sub">' + esc(d.nombre || '') + ' · ' + Math.round((d.tam || 0) / 1024) + ' KB · ' + fmt(iso(new Date(d.ts || 0))) + (d.nota ? ' · ' + esc(d.nota) : '') + '</div></div>'
@@ -922,22 +924,289 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       return db().ref('rrhh/' + raiz + '/fotos/' + e.id).set({ data: d, ts: Date.now() }); }).then(function(){ aviso('Foto guardada ✓'); }).catch(function(er){ aviso('No se guardó la foto: ' + er.message, true); }); });
   }
   function subirDoc(raiz, e){
-    var w = ventana('⬆ Subir documento al expediente', '<div class="sub" style="margin-top:6px">' + esc(e.nombreCompleto) + ' · ' + nomEmp(raiz) + '. Fotos (se achican solas) o PDF de hasta 3 MB.</div>'
+    var w = ventana('⬆ Subir documento al expediente', '<div class="sub" style="margin-top:6px">' + esc(e.nombreCompleto) + ' · ' + nomEmp(raiz) + '. Fotos (se achican solas) o PDF: los de más de 3 MB (hasta 30 MB) se comprimen solos.</div>'
       + '<label>Tipo de documento</label><select id="d-t">' + opts(DOCS, '', '— Elegir —') + '</select><label>Nota (opcional)</label><input id="d-n" placeholder="Ej: contrato firmado 2026">'
       + '<label>Archivo</label><input id="d-f" type="file" accept="image/*,application/pdf">', function(w){
       var t = v(w, 'd-t'), f = w.querySelector('#d-f').files[0];
       if(!t || !f){ alert('Elige el tipo de documento y el archivo.'); return; }
       var pdf = /pdf/i.test(f.type) || /\.pdf$/i.test(f.name);
-      if(pdf && f.size > 3 * 1024 * 1024){ alert('El PDF pesa ' + (f.size / 1048576).toFixed(1) + ' MB. El máximo es 3 MB: escanéalo con menos calidad o tómale fotos.'); return; }
+      if(pdf && f.size > 30 * 1024 * 1024){ alert('El PDF pesa ' + (f.size / 1048576).toFixed(1) + ' MB. Para comprimirlo, el máximo es 30 MB: divídelo en partes.'); return; }
+      var comp = pdf && f.size > 3 * 1024 * 1024;   // (NX-COM-0007, Miguel 02/12) los PDF de más de 3 MB se comprimen solos antes de subir
       var bt = w.querySelector('[data-ok]'); bt.disabled = true; bt.textContent = 'Subiendo…';
-      leerArchivo(f).then(function(d){ return pdf ? d : achicar(d, 1700, 0.78); }).then(function(d){
+      (comp ? Promise.resolve().then(function(){ bt.textContent = '🗜 Comprimiendo…';
+        return cmComprimirPdf(f, 3 * 1024 * 1024, function(p, n, k){ bt.textContent = '🗜 Comprimiendo… pág. ' + p + ' de ' + n + (k ? ' (más fuerte)' : ''); }); }).then(function(r){
+        if(r.bytes > 3 * 1024 * 1024) throw new Error('aun comprimido pesa ' + (r.bytes / 1048576).toFixed(1) + ' MB (el máximo es 3 MB): divídelo en partes'); bt.textContent = 'Subiendo…'; return r.data; })
+      : leerArchivo(f).then(function(d){ return pdf ? d : achicar(d, 1700, 0.78); })).then(function(d){
         if(!d) throw new Error('el archivo no se pudo procesar');
         var id = nuevoId('d_'), cambios = {};
         cambios['rrhh/' + raiz + '/docs/' + e.id + '/' + id] = { data: d };
-        cambios['rrhh/' + raiz + '/docsIdx/' + e.id + '/' + id] = { id: id, tipo: t, nota: v(w, 'd-n'), nombre: f.name, mime: pdf ? 'application/pdf' : 'image/jpeg', tam: Math.round(d.length * 0.75), ts: Date.now() };
+        cambios['rrhh/' + raiz + '/docsIdx/' + e.id + '/' + id] = { id: id, tipo: t, nota: comp ? (v(w, 'd-n') ? v(w, 'd-n') + ' · ' : '') + 'Comprimido por NEXO (original ' + (f.size / 1048576).toFixed(1) + ' MB)' : v(w, 'd-n'), nombre: f.name, mime: pdf ? 'application/pdf' : 'image/jpeg', tam: Math.round(d.length * 0.75), ts: Date.now() };
         return db().ref().update(cambios);
       }).then(function(){ w.remove(); aviso('Documento guardado ✓'); }).catch(function(er){ bt.disabled = false; bt.textContent = '💾 Guardar'; aviso('No se subió: ' + er.message, true); });
     }, '⬆ Subir');
+  }
+  // ══ NEXO · SUBIR VARIOS DOCUMENTOS AL EXPEDIENTE (NX-COM-0007, piloto 2026-12-02) ══════════════════════
+  // Se agrega al lado de «⬆ Subir documento» (que sigue igual, y ahora también comprime los PDF pesados con
+  // cmComprimirPdf de aquí: Miguel 02/12). Fotos (se achican solas) o PDF; cada documento queda
+  // de máximo 3 MB como siempre: los PDF de más de 3 MB (hasta 30 MB) se COMPRIMEN aquí mismo (cada página pasa a
+  // imagen más liviana en un PDF nuevo; decisión de Miguel 02/12: los contratos escaneados pesan más de 3 MB).
+  // El tipo se SUGIERE por el nombre del archivo, solo con los nombres del catálogo de NEXO
+  // (Configuración → tipos de documento); si no está claro queda «Por clasificar» y no se guarda hasta elegirlo.
+  // Cada archivo se guarda igual que la carga de uno (documento + índice juntos), uno por uno, con su avance.
+  // Cada archivo recibe su número (id) al entrar a la lista: si se corta la señal y se reintenta, se vuelve a escribir
+  // el MISMO documento (cae encima de sí mismo: no se duplica). Los documentos que ya tenía la persona
+  // no se tocan nunca (aunque haya otro del mismo tipo). Todo va SOLO a la ficha que está abierta (empresa + ficha).
+  var CM_STOP = { de: 1, del: 1, la: 1, las: 1, el: 1, los: 1, y: 1, e: 1, o: 1, u: 1, a: 1, al: 1, en: 1, por: 1, para: 1, con: 1 };
+  function cmPalabras(t, conStop){
+    t = String(t || '').replace(/([a-záéíóúñ])([A-ZÁÉÍÓÚÑ])/g, '$1 $2').replace(/([A-Za-zÁÉÍÓÚÑáéíóúñ])(\d)/g, '$1 $2').replace(/(\d)([A-Za-zÁÉÍÓÚÑáéíóúñ])/g, '$1 $2');
+    t = t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+    return t.split(/[^a-z0-9]+/).filter(function(p){ return p && !/^\d+$/.test(p) && (conStop || !CM_STOP[p]); })
+      .map(function(p){ if(p.length > 3 && /s$/.test(p)) p = p.slice(0, -1); if(p.length > 3 && /e$/.test(p)) p = p.slice(0, -1); return p; });
+  }
+  function cmSinExt(n){ return String(n || '').replace(/\.[A-Za-z0-9]{1,5}$/, ''); }
+  // Sugerencia de tipo: '' = «Por clasificar». Usa el catálogo VIGENTE de NEXO (DOCS), sin sinónimos.
+  function cmSugerir(nombreArchivo){
+    var pal = cmPalabras(cmSinExt(nombreArchivo)), palC = cmPalabras(cmSinExt(nombreArchivo), true);
+    if(!pal.length) return '';
+    var tiene = {}; pal.forEach(function(p){ tiene[p] = 1; });
+    // ¿las palabras del archivo, juntas y seguidas, forman este nombre? (ej. «HojaDeVida», «CUENTABANCARIA»)
+    function seguidas(lst, junto){ for(var i = 0; i < lst.length; i++){ var s = ''; for(var j = i; j < lst.length && s.length < junto.length; j++){ s += lst[j]; if(s === junto) return true; } } return false; }
+    var completos = [], parciales = [];
+    DOCS.forEach(function(tipo){
+      if(/^otros?$/i.test(String(tipo).trim())) return;
+      String(tipo).split('/').forEach(function(alt){
+        var w = cmPalabras(alt); if(!w.length) return;
+        var wc = cmPalabras(alt, true);
+        var todo = w.every(function(p){ return tiene[p]; }) || (w.length > 1 && (seguidas(pal, w.join('')) || seguidas(palC, wc.join(''))));
+        if(todo) completos.push({ tipo: tipo, w: w });
+        else if(w.length > 1 && w.some(function(p){ return tiene[p]; })) parciales.push({ tipo: tipo, w: w });
+      });
+    });
+    var tipos = completos.map(function(c){ return c.tipo; }).filter(function(t, i, a){ return a.indexOf(t) === i; });
+    if(!tipos.length) return '';
+    var elegido = null;
+    if(tipos.length === 1) elegido = completos.filter(function(c){ return c.tipo === tipos[0]; }).sort(function(a, b){ return b.w.length - a.w.length; })[0];
+    else {   // varios: solo si uno es MÁS ESPECÍFICO y contiene a todos los demás (ej. «Contrato» y «Contrato temporal»)
+      var cand = completos.slice().sort(function(a, b){ return b.w.length - a.w.length; })[0];
+      var ok = completos.every(function(c){ return c.tipo === cand.tipo || c.w.every(function(p){ return cand.w.indexOf(p) >= 0; }); });
+      if(!ok) return '';
+      elegido = cand;
+    }
+    // si el nombre también trae el comienzo de OTRO tipo de varias palabras (ej. «Addendum contrato»), no está claro
+    // (salvo que esa palabra sea del nombre completo del tipo elegido: «Tarjeta de identidad» es «Identidad»)
+    var propias = elegido.w.slice();
+    CM_FRASES.forEach(function(f){ var fw = cmPalabras(f.frase); if(f.tipo === elegido.tipo && fw.every(function(p){ return tiene[p]; })) propias = propias.concat(fw); });
+    var dudoso = parciales.some(function(pc){ return pc.tipo !== elegido.tipo && tiene[pc.w[0]] && propias.indexOf(pc.w[0]) < 0; });
+    return dudoso ? '' : elegido.tipo;
+  }
+  // Nombre completo de un tipo del catálogo que trae una palabra de OTRO tipo (Miguel 02/12: «arregla lo de identidad»)
+  var CM_FRASES = [{ tipo: 'Identidad', frase: 'Tarjeta de identidad' }];
+
+  // ── compresión de PDF pesados (herramientas gratis que se cargan solo cuando hace falta, con su huella de integridad) ──
+  var CM_PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js', CM_PDFJS_W = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js',
+    CM_JSPDF = 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js';
+  function cmHerramientas(){
+    // el lector de PDF trabaja en la misma página (sin «worker» aparte) para que todo pase por la huella de integridad
+    return cargar(CM_PDFJS_W, function(){ return !!(window.pdfjsWorker && window.pdfjsWorker.WorkerMessageHandler); })
+      .then(function(){ return cargar(CM_PDFJS, function(){ return !!window.pdfjsLib; }); })
+      .then(function(){ return cargar(CM_JSPDF, function(){ return !!(window.jspdf && window.jspdf.jsPDF); }); })
+      .catch(function(){ throw new Error('no se pudo cargar la herramienta para comprimir (revisa la señal, quítalo y vuelve a elegirlo)'); });
+  }
+  function cmB64(ab){ var u = new Uint8Array(ab), s = '', i, n = 0x8000; for(i = 0; i < u.length; i += n) s += String.fromCharCode.apply(null, u.subarray(i, i + n)); return btoa(s); }
+  // PDF pesado → cada página como imagen más liviana en un PDF nuevo del mismo tamaño de hoja. Prueba 3 niveles hasta
+  // que quede en maxBytes. avance(página, total, nivel). Devuelve { data, bytes, paginas }.
+  function cmComprimirPdf(file, maxBytes, avance){
+    var NIV = [{ dpi: 150, q: 0.6 }, { dpi: 110, q: 0.5 }, { dpi: 80, q: 0.42 }];
+    return cmHerramientas().then(function(){
+      var L = window.pdfjsLib; try{ L.GlobalWorkerOptions.workerSrc = CM_PDFJS_W; }catch(er){}
+      return file.arrayBuffer().then(function(buf){ return L.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise; })
+        .catch(function(er){ throw new Error(/password/i.test((er && (er.name + er.message)) || '') ? 'el PDF tiene clave: quítasela y vuelve a elegirlo' : 'el PDF está dañado o no se pudo leer'); });
+    }).then(function(pdf){
+      var n = pdf.numPages;
+      function nivel(k){
+        var cfg = NIV[k], doc = null, pag = 0;
+        function una(){
+          if(pag >= n) return Promise.resolve('data:application/pdf;base64,' + cmB64(doc.output('arraybuffer')));
+          pag++; avance(pag, n, k);
+          return pdf.getPage(pag).then(function(p){
+            var v1 = p.getViewport({ scale: 1 }), f = Math.min(cfg.dpi / 72, 2200 / Math.max(v1.width, v1.height));
+            var vp = p.getViewport({ scale: f }), cv = document.createElement('canvas'); cv.width = Math.ceil(vp.width); cv.height = Math.ceil(vp.height);
+            var cx = cv.getContext('2d'); cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height);
+            return p.render({ canvasContext: cx, viewport: vp }).promise.then(function(){
+              var jpg = cv.toDataURL('image/jpeg', cfg.q), W = v1.width, H = v1.height, o = W > H ? 'l' : 'p';
+              if(!doc) doc = new window.jspdf.jsPDF({ unit: 'pt', format: [W, H], orientation: o, compress: true }); else doc.addPage([W, H], o);
+              doc.addImage(jpg, 'JPEG', 0, 0, W, H);
+              cv.width = cv.height = 0; try{ p.cleanup(); }catch(er){}
+              return new Promise(function(ok){ setTimeout(ok, 0); }).then(una);   // deja respirar la pantalla entre páginas
+            });
+          });
+        }
+        return una().then(function(d){ var bytes = Math.round((d.length - 28) * 0.75); return bytes <= maxBytes || k === NIV.length - 1 ? { data: d, bytes: bytes, paginas: n } : nivel(k + 1); });
+      }
+      return nivel(0).then(function(r){ try{ pdf.destroy(); }catch(er){} return r; }, function(er){ try{ pdf.destroy(); }catch(x){} throw er; });
+    });
+  }
+  window._nxSugerirTipoDoc = cmSugerir;   // (para la prueba)
+
+  function subirVariosDocs(raiz, e){
+    var EMP_ID = e.id, NOMBRE = e.nombreCompleto;   // destino fijo: esta empresa y esta ficha
+    var items = [], subiendo = false, conectado = true, refCon = null, cbCon = null, previas = [];
+    var MAX_PDF = 3 * 1024 * 1024, MAX_COMPRIMIR = 30 * 1024 * 1024, comprimiendo = false;
+    function esPdf(f){ return /pdf/i.test(f.type) || /\.pdf$/i.test(f.name); }
+    function esFoto(f){ return /^image\//i.test(f.type) || /\.(jpe?g|png|gif|webp|bmp|heic|heif)$/i.test(f.name); }
+    function mb(n){ return (n / 1048576).toFixed(1) + ' MB'; }
+    function kb(n){ return n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : mb(n); }
+    var w = ventana('⬆ Subir varios documentos',
+      '<div style="margin-top:8px;padding:10px 12px;background:#f3f6fb;border:1px solid #dce6f1;border-radius:10px">'
+        + '<div style="font-size:11px;font-weight:800;color:#475467;text-transform:uppercase;letter-spacing:.3px">Van al expediente de</div>'
+        + '<div style="font-weight:800;color:#1f3864;font-size:15px;margin-top:2px">' + esc(NOMBRE) + '</div>'
+        + '<div style="font-size:12.5px;color:#475467;margin-top:2px">' + esc(nomEmp(raiz)) + (e.codigo ? ' · Código ' + esc(e.codigo) : '') + (e.cargo ? ' · ' + esc(e.cargo) : '') + '</div></div>'
+      + '<div style="font-size:12.5px;color:#5b6472;margin-top:8px;line-height:1.45">Fotos (se achican solas) o PDF. Los PDF de más de 3 MB (hasta 30 MB) se comprimen solos aquí mismo. El tipo se sugiere por el nombre del archivo: <b>revísalo</b>; al guardar confirmas el tipo elegido. Los que queden «Por clasificar» no se guardan hasta que les elijas el tipo.</div>'
+      + '<button type="button" data-cm="elegir" style="margin-top:10px;width:100%;padding:13px;font-size:14px;font-weight:800;font-family:inherit;color:#1f3864;background:#f3f6fb;border:1.5px dashed #1f3864;border-radius:10px;cursor:pointer">📎 Elegir archivos</button>'
+      + '<input id="cm-f" type="file" multiple accept="image/*,application/pdf" style="display:none">'
+      + '<div id="cm-lista" style="margin-top:10px"></div><div id="cm-res" style="font-size:12.5px;margin-top:8px;line-height:1.45"></div>'
+      + '<div id="cm-exp" style="font-size:12px;color:#5b6472;margin-top:6px"></div><div id="cm-msg" style="display:none;font-size:13px;font-weight:700;margin-top:10px;padding:9px 12px;border-radius:10px"></div>',
+      function(){ guardarTodos(); }, '⬆ Guardar');
+    var bt = w.querySelector('[data-ok]'), inp = w.querySelector('#cm-f');
+    function msg(t, malo){ var m = w.querySelector('#cm-msg'); if(!m) return; m.style.display = t ? '' : 'none'; m.textContent = t || ''; m.style.color = malo ? '#b42318' : '#1a7f37'; m.style.background = malo ? '#fef3f2' : '#ecfdf3'; }
+    // cerrar: si está subiendo, se pregunta; al cerrar se suelta la escucha de la señal y las vistas previas
+    w.addEventListener('click', function(ev){
+      var x = ev.target.closest('[data-x]'); if(!x) return;
+      if(subiendo && !confirm('Todavía se están subiendo documentos. Si cierras, los que no terminaron quedan sin confirmar.\n\n¿Cerrar de todas formas?')){ ev.stopPropagation(); ev.preventDefault(); return; }
+      limpiar();
+    }, true);
+    function limpiar(){ try{ if(refCon && cbCon) refCon.off('value', cbCon); }catch(er){} previas.forEach(function(u){ try{ URL.revokeObjectURL(u); }catch(er){} }); previas = []; }
+    try{ refCon = db().ref('.info/connected'); cbCon = refCon.on('value', function(s){ conectado = s.val() !== false; if(!conectado) items.forEach(function(it){ if(it.est === 'subiendo' && it._corte) it._corte(); }); pintarLista(); }); }catch(er){}
+    w.querySelector('[data-cm="elegir"]').addEventListener('click', function(){ if(!subiendo) inp.click(); });
+    inp.addEventListener('change', function(){ agregar(Array.prototype.slice.call(inp.files || [])); inp.value = ''; });
+    w.addEventListener('change', function(ev){ var s = ev.target.closest('[data-cm-tipo]'); if(!s) return; var it = items[+s.getAttribute('data-cm-tipo')]; if(it && (it.est === 'listo' || it.est === 'clasificar' || it.est === 'comprimiendo')){ it.tipo = s.value; if(it.est !== 'comprimiendo') it.est = s.value ? 'listo' : 'clasificar'; it.manual = true; pintarLista(); } });
+    // ver cómo quedó un PDF comprimido antes de guardarlo
+    w.addEventListener('click', function(ev){ var b = ev.target.closest('[data-cm-ver]'); if(!b) return; var it = items[+b.getAttribute('data-cm-ver')]; if(!it || !it.data) return;
+      var t = atob(it.data.split(',')[1]), u = new Uint8Array(t.length); for(var k = 0; k < t.length; k++) u[k] = t.charCodeAt(k);
+      var url = URL.createObjectURL(new Blob([u], { type: 'application/pdf' })); previas.push(url); if(!window.open(url, '_blank')){ var a = document.createElement('a'); a.href = url; a.download = it.f.name; document.body.appendChild(a); a.click(); a.remove(); } });
+    w.addEventListener('click', function(ev){ var q = ev.target.closest('[data-cm-quitar]'); if(!q || subiendo) return; var it = items[+q.getAttribute('data-cm-quitar')]; if(it && it.est !== 'guardado' && it.est !== 'subiendo' && it.est !== 'sinconf'){ it.quitado = true; pintarLista(); } });
+
+    function agregar(files){
+      msg('');
+      files.forEach(function(f){
+        var rep = items.some(function(it){ return !it.quitado && it.f.name === f.name && it.f.size === f.size && it.f.lastModified === f.lastModified; });
+        if(rep){ msg('«' + f.name + '» ya estaba en la lista (no se agregó otra vez)'); return; }
+        var it = { f: f, id: nuevoId('d_'), tipo: '', est: 'listo', msg: '', pdf: esPdf(f) };
+        if(!it.pdf && !esFoto(f)){ it.est = 'malo'; it.msg = 'Formato no permitido: solo fotos o PDF'; }
+        else if(it.pdf && f.size > MAX_COMPRIMIR){ it.est = 'malo'; it.msg = 'Muy pesado: ' + mb(f.size) + '. Para comprimirlo, el máximo es 30 MB: divídelo en partes'; }
+        else { it.tipo = cmSugerir(f.name); it.sug = it.tipo; it.est = it.tipo ? 'listo' : 'clasificar'; if(it.pdf && f.size > MAX_PDF){ it.est = 'comprimiendo'; it.msg = 'En fila para comprimir…'; } }
+        if(!it.pdf && esFoto(f)){ try{ it.prev = URL.createObjectURL(f); previas.push(it.prev); }catch(er){} }
+        items.push(it);
+      });
+      pintarLista(); comprimirCola();
+    }
+    // comprime uno por uno los PDF de más de 3 MB; el tipo se puede elegir mientras tanto
+    function comprimirCola(){
+      if(comprimiendo || !document.body.contains(w)) return;
+      var i = -1; items.some(function(x, k){ if(!x.quitado && x.est === 'comprimiendo'){ i = k; return true; } return false; }); if(i < 0) return;
+      var it = items[i]; comprimiendo = true; it.msg = 'Preparando…'; pintarLista();
+      cmComprimirPdf(it.f, MAX_PDF, function(p, n, k){ it.msg = 'Comprimiendo… página ' + p + ' de ' + n + (k ? ' (más fuerte)' : ''); var el = w.querySelector('[data-cm-fila="' + i + '"] [data-cm-aviso]'); if(el) el.textContent = it.msg; })
+        .then(function(r){
+          if(r.bytes > MAX_PDF){ it.est = 'malo'; it.msg = 'Aun comprimido pesa ' + mb(r.bytes) + ' (el máximo es 3 MB): divídelo en partes y súbelas por separado'; return; }
+          it.data = r.data; it.comp = { antes: it.f.size, despues: r.bytes, paginas: r.paginas }; it.est = it.tipo ? 'listo' : 'clasificar'; it.msg = '';
+        }, function(er){ it.est = 'malo'; it.msg = 'No se pudo comprimir: ' + ((er && er.message) || 'error'); })
+        .then(function(){ comprimiendo = false; if(!document.body.contains(w)) return; pintarLista(); comprimirCola(); });
+    }
+    var ETQ = { comprimiendo: ['🗜 Comprimiendo…', '#1f3864', '#eef4ff'], listo: ['Listo para guardar', '#1f3864', '#eef4ff'], clasificar: ['Por clasificar: elige el tipo', '#b45309', '#fff7e6'], malo: ['No se puede subir', '#b42318', '#fef3f2'],
+      espera: ['En espera…', '#475467', '#f2f4f7'], subiendo: ['Subiendo…', '#1f3864', '#eef4ff'], guardado: ['✓ Guardado', '#1a7f37', '#ecfdf3'],
+      sinconf: ['⚠ Sin confirmar (se cortó la señal)', '#b45309', '#fff7e6'], fallo: ['❌ No se subió', '#b42318', '#fef3f2'], pendiente: ['Pendiente (sin señal)', '#b45309', '#fff7e6'] };
+    function pintarLista(){
+      var vis = items.map(function(it, i){ return { it: it, i: i }; }).filter(function(x){ return !x.it.quitado; });
+      var yaDocs = docsDe(raiz, EMP_ID), yaTiene = yaDocs.map(function(d){ return d.tipo; }), yaNombres = yaDocs.map(function(d){ return String(d.nombre || '').toLowerCase(); });
+      w.querySelector('#cm-lista').innerHTML = vis.length ? vis.map(function(x){
+        var it = x.it, et = ETQ[it.est] || ETQ.listo, edita = it.est === 'listo' || it.est === 'clasificar' || it.est === 'comprimiendo', quita = !subiendo && it.est !== 'guardado' && it.est !== 'subiendo' && it.est !== 'sinconf';
+        var ojo = it.prev ? '<img src="' + it.prev + '" alt="" style="width:44px;height:44px;object-fit:cover;border-radius:8px;flex-shrink:0;border:1px solid #e4e7ec">'
+          : '<div style="width:44px;height:44px;border-radius:8px;background:#f2f4f7;display:flex;align-items:center;justify-content:center;font-size:22px;flex-shrink:0">' + (it.pdf ? '📄' : '📎') + '</div>';
+        var tipoH = it.est === 'malo' ? ''
+          : edita ? '<select data-cm-tipo="' + x.i + '" style="margin-top:6px;' + (it.tipo ? '' : 'border-color:#f79009;background:#fffaeb') + '"><option value="">— Por clasificar —</option>' + opts(DOCS, it.tipo) + '</select>'
+            + (it.tipo && it.tipo === it.sug && !it.manual ? '<div style="font-size:11.5px;color:#5b6472;margin-top:3px">Sugerido por el nombre del archivo</div>' : '')
+            + (it.tipo && yaTiene.indexOf(it.tipo) >= 0 ? '<div style="font-size:11.5px;color:#5b6472;margin-top:3px">Ya tiene «' + esc(it.tipo) + '»: se agrega otro, el anterior se queda</div>' : '')
+          : '<div style="font-weight:700;font-size:13px;color:#1d2433;margin-top:4px">' + esc(it.tipo) + '</div>';
+        if(edita && yaNombres.indexOf(String(it.f.name).toLowerCase()) >= 0) tipoH += '<div style="font-size:11.5px;color:#b45309;margin-top:3px">⚠ En el expediente ya hay un archivo con este mismo nombre. Si es el mismo, quítalo de la lista.</div>';
+        return '<div data-cm-fila="' + x.i + '" style="display:flex;gap:10px;align-items:flex-start;padding:10px;border:1px solid #e4e7ec;border-radius:10px;margin-bottom:8px">' + ojo
+          + '<div style="flex:1;min-width:0"><div data-cm-nombre="1" style="font-weight:700;font-size:13px;word-break:break-word">' + esc(it.f.name) + '</div><div style="font-size:11.5px;color:#5b6472">' + (it.comp ? '<b style="color:#1a7f37">Comprimido: ' + mb(it.comp.antes) + ' → ' + kb(it.comp.despues) + '</b> · ' + it.comp.paginas + ' pág.' + (it.data ? ' · <button type="button" data-cm-ver="' + x.i + '" style="border:none;background:none;padding:0;color:#1f3864;font-weight:800;text-decoration:underline;cursor:pointer;font-size:11.5px;font-family:inherit">👁 Ver cómo quedó</button>' : '') : kb(it.f.size)) + '</div>'
+          + tipoH + '<div data-cm-est="' + it.est + '" style="display:inline-block;margin-top:6px;padding:3px 8px;border-radius:999px;font-size:11.5px;font-weight:800;color:' + et[1] + ';background:' + et[2] + '">' + et[0] + '</div>'
+          + (it.msg ? '<div data-cm-aviso="1" style="font-size:11.5px;color:' + et[1] + ';margin-top:3px">' + esc(it.msg) + '</div>' : '') + '</div>'
+          + (quita ? '<button type="button" data-cm-quitar="' + x.i + '" title="Quitar de la lista" style="border:none;background:#f2f4f7;border-radius:50%;width:30px;height:30px;cursor:pointer;flex-shrink:0">✕</button>' : '') + '</div>';
+      }).join('') : '<div style="font-size:12.5px;color:#5b6472;text-align:center;padding:14px;border:1px dashed #c9d1dc;border-radius:10px">Todavía no hay archivos. Toca «📎 Elegir archivos» (puedes elegir varios a la vez).</div>';
+      var c = {}; vis.forEach(function(x){ c[x.it.est] = (c[x.it.est] || 0) + 1; });
+      var porSubir = (c.listo || 0) + (c.pendiente || 0) + (c.sinconf || 0) + (c.fallo || 0);
+      var partes = [];
+      if(c.guardado) partes.push('<b style="color:#1a7f37">' + c.guardado + ' guardado' + (c.guardado > 1 ? 's' : '') + '</b>');
+      if(c.listo) partes.push(c.listo + ' listo' + (c.listo > 1 ? 's' : '') + ' para guardar');
+      if(c.clasificar) partes.push('<b style="color:#b45309">' + c.clasificar + ' por clasificar (no se guarda' + (c.clasificar > 1 ? 'n' : '') + ' hasta elegir el tipo)</b>');
+      if(c.malo) partes.push('<b style="color:#b42318">' + c.malo + ' no se puede' + (c.malo > 1 ? 'n' : '') + ' subir</b>');
+      if(c.sinconf || c.pendiente || c.fallo) partes.push('<b style="color:#b45309">' + ((c.sinconf || 0) + (c.pendiente || 0) + (c.fallo || 0)) + ' pendiente' + (((c.sinconf || 0) + (c.pendiente || 0) + (c.fallo || 0)) > 1 ? 's' : '') + ' por la señal: toca «Reintentar»</b>');
+      if(c.comprimiendo) partes.push('<b style="color:#1f3864">' + c.comprimiendo + ' comprimiéndose</b>');
+      if(!conectado) partes.push('<b style="color:#b42318">📵 Sin señal ahora</b>');
+      w.querySelector('#cm-res').innerHTML = partes.join(' · ');
+      var ex = expediente(raiz, EMP_ID);
+      w.querySelector('#cm-exp').innerHTML = '📁 Expediente: ' + ex.ok + '/' + ex.total + ' obligatorios' + (ex.faltan.length ? ' · Faltan: ' + esc(ex.faltan.join(', ')) : ' · ✓ completo');
+      var reint = (c.pendiente || 0) + (c.sinconf || 0) + (c.fallo || 0);
+      bt.disabled = subiendo || !!c.comprimiendo || (!porSubir && !c.guardado); bt.style.opacity = bt.disabled ? '.55' : '1';
+      bt.textContent = c.comprimiendo && !subiendo ? '🗜 Comprimiendo… espera' : subiendo ? 'Subiendo… (' + (c.guardado || 0) + ' de ' + ((c.guardado || 0) + porSubir + (c.subiendo || 0) + (c.espera || 0)) + ')' : reint ? '🔁 Reintentar pendientes (' + porSubir + ')' : porSubir ? '⬆ Guardar ' + porSubir + ' documento' + (porSubir > 1 ? 's' : '') : (c.guardado ? '✓ Listo' : '⬆ Guardar');
+      w.querySelectorAll('[data-x]').forEach(function(b){ if(b.textContent === 'Cancelar' || b.textContent === 'Cerrar') b.textContent = c.guardado ? 'Cerrar' : 'Cancelar'; });
+    }
+    // espera la confirmación del guardado; si se corta la señal (o pasa mucho tiempo), queda «sin confirmar»
+    function esperar(it, prom, largo){
+      return new Promise(function(ok){
+        var listo = false, fin = function(r){ if(listo) return; listo = true; clearTimeout(h); it._corte = null; ok(r); };
+        var h = setTimeout(function(){ fin('tarde'); }, 60000 + Math.round(largo / 1048576 * 60000));   // 1 minuto + 1 por cada MB
+        it._corte = function(){ fin('corte'); };
+        prom.then(function(){ fin('ok'); }, function(er){ fin(er || new Error('error')); });
+      });
+    }
+    // Reintento: el documento sin confirmar se vuelve a mandar con el MISMO número (id), así que cae encima de sí mismo
+    // y nunca queda doble. Los ya confirmados no se vuelven a mandar.
+    function subirUno(it){
+      if(it.est === 'guardado') return Promise.resolve();
+      it.est = 'subiendo'; it.msg = ''; pintarLista();
+      return Promise.resolve().then(function(){
+        return (it.data ? Promise.resolve(it.data) : leerArchivo(it.f).then(function(d){ return it.pdf ? d : achicar(d, 1700, 0.78); })).then(function(d){
+          if(!d) throw new Error('el archivo no se pudo procesar (prueba con otra foto o un PDF)');
+          if(!conectado){ it.data = d; it.est = 'pendiente'; return; }
+          it.data = d;
+          var cambios = {};
+          cambios['rrhh/' + raiz + '/docs/' + EMP_ID + '/' + it.id] = { data: d };
+          cambios['rrhh/' + raiz + '/docsIdx/' + EMP_ID + '/' + it.id] = { id: it.id, tipo: it.tipo, nota: it.comp ? 'Comprimido por NEXO (original ' + mb(it.comp.antes) + ')' : '', nombre: it.f.name, mime: it.pdf ? 'application/pdf' : 'image/jpeg', tam: Math.round(d.length * 0.75), ts: it.ts || (it.ts = Date.now()) };
+          var prom = db().ref().update(cambios);
+          // si la confirmación llega más tarde (volvió la señal), se marca guardado
+          prom.then(function(){ if(it.est === 'sinconf' || it.est === 'pendiente' || it.est === 'espera' || it.est === 'fallo'){ it.est = 'guardado'; it.msg = 'Llegó al volver la señal'; it.data = null; pintarLista(); } }, function(){});
+          return esperar(it, prom, d.length).then(function(r){
+            if(r === 'ok'){ it.est = 'guardado'; it.data = null; if(it.est0 === 'sinconf' || it.est0 === 'fallo') it.msg = 'Reintento: se guardó una sola vez'; }
+            else if(r === 'corte' || r === 'tarde'){ it.est = 'sinconf'; it.msg = r === 'tarde' ? 'No se confirmó a tiempo' : ''; }
+            else { it.est = 'fallo'; it.msg = (r && r.message) || 'error'; }
+          });
+        });
+      }).catch(function(er){ it.est = 'fallo'; it.msg = er.message || 'error'; });
+    }
+    function guardarTodos(){
+      if(subiendo || comprimiendo) return;
+      var cola = items.filter(function(it){ return !it.quitado && (it.est === 'listo' || it.est === 'pendiente' || it.est === 'sinconf' || it.est === 'fallo'); });
+      if(!cola.length){ if(items.some(function(it){ return !it.quitado && it.est === 'guardado'; })){ limpiar(); w.remove(); } return; }
+      if(!conectado){ msg('📵 Sin señal: no se puede subir ahora. Toca «Reintentar» cuando vuelva la señal.', true); cola.forEach(function(it){ if(it.est === 'listo') it.est = 'pendiente'; }); pintarLista(); return; }
+      msg(''); subiendo = true; cola.forEach(function(it){ it.est0 = it.est; it.est = 'espera'; }); pintarLista();
+      var i = 0;
+      (function sig(){
+        if(i >= cola.length){ fin(); return; }
+        var it = cola[i++];
+        if(!conectado){ cola.slice(i - 1).forEach(function(x){ if(x.est === 'espera') x.est = x.est0 === 'sinconf' || x.est0 === 'fallo' ? x.est0 : 'pendiente'; }); fin(); return; }
+        subirUno(it).then(function(){ pintarLista(); if(it.est === 'sinconf'){ cola.slice(i).forEach(function(x){ if(x.est === 'espera') x.est = x.est0 === 'sinconf' || x.est0 === 'fallo' ? x.est0 : 'pendiente'; }); fin(); return; } sig(); });
+      })();
+      function fin(){
+        subiendo = false; pintarLista();
+        var g = cola.filter(function(it){ return it.est === 'guardado'; }).length, p = cola.length - g;
+        var cl = items.filter(function(it){ return !it.quitado && it.est === 'clasificar'; }).length;
+        msg(p ? 'Se guardaron ' + g + ' de ' + cola.length + '. Quedan ' + p + ' pendientes: toca «Reintentar».' : 'Se guardaron ' + g + ' documento' + (g > 1 ? 's' : '') + ' ✓' + (cl ? ' · ' + cl + ' por clasificar' : ''), !!p);
+      }
+    }
+    pintarLista();
+    setTimeout(function(){ inp.click(); }, 50);
   }
   function verDoc(raiz, e, docId){
     var idx = (D[raiz].docsIdx[e.id] || {})[docId] || {};
@@ -2569,6 +2838,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'incap') return formIncapacidad(f.raiz, e);
     if(a === 'hist-ed' || a === 'hist-an'){ var hk = t.getAttribute('data-k').split('|'); return hk[0] === 'hs' ? (a === 'hist-ed' ? corregirSalario(f.raiz, e, hk[1]) : anularSalario(f.raiz, e, hk[1])) : (a === 'hist-ed' ? corregirNota(f.raiz, e, hk[1]) : anularNota(f.raiz, e, hk[1])); }
     if(a === 'doc-subir') return subirDoc(f.raiz, e);
+    if(a === 'doc-subir-varios') return subirVariosDocs(f.raiz, e);
     if(a === 'doc-ver') return verDoc(f.raiz, e, t.getAttribute('data-d'));
     if(a === 'doc-borrar') return borrarDoc(f.raiz, e, t.getAttribute('data-d'));
   }
