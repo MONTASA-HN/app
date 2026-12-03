@@ -324,3 +324,26 @@ El propietario solicitó que RRHH pueda seleccionar varios documentos de un cola
 5. Prueba con datos ficticios una selección que incluya las cuatro categorías de ejemplo, un nombre ambiguo, un archivo fuera del límite y una falla de conexión con reintento. Comprueba que una ficha homónima o una segunda ficha en otra empresa no reciba archivos de la ficha abierta. Presenta el flujo y los resultados al propietario antes de publicar.
 
 Trabaja con documentos ficticios y conserva los permisos del expediente. Este pedido cubre seleccionar varios archivos dentro de una ficha. Si se requiere cargar archivos de varias personas en un solo lote, presenta por separado cómo se identificaría de manera inequívoca la ficha destino.
+
+### NX-COM-0008
+
+- **Fecha y hora:** 2026-12-03T07:31:48-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Asignación automática del motorista de grúa o camión y corrección de duplicados en el vale.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** Flujo de asignación desde Solicitudes en Supervisión y Gerencia, y generación de vales en Logística.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción o corregir registros históricos.
+
+**Contenido**
+
+El propietario pidió que NEXO reconozca a los **dos motoristas autorizados de grúa y camión**. Hoy, una persona seleccionada en la solicitud puede quedar como Operador y luego aparecer dos veces en el vale cuando el usuario también la elige como Motorista. Los nombres reales se confirman con el propietario en privado. Vincula únicamente las dos fichas confirmadas mediante su ID de empleado y empresa, aprovechando el directorio o la configuración privada existente. Evita codificar nombres reales en el repositorio.
+
+1. Al convertir la solicitud en una orden, si la solicitud incluye el uso de grúa o camión y el usuario seleccionó a uno de esos dos motoristas, coloca a esa persona en **Motorista** y exclúyela de **Operador** y de los demás campos de operador de esa misma orden. Conserva a los demás asignados y registra una sola vez la ficha del motorista. Incluye retiros, entregas y rentas con grúa o camión según los datos de vehículo o servicio que ya reconoce el formulario. Una renta corriente sin ese vehículo debe conservar el flujo habitual. No asignes a ninguno si el usuario no lo seleccionó. Si están seleccionados ambos y la orden solo admite un motorista, deja que el usuario elija cuál va en ese campo antes de crearla. Conserva una selección explícita válida y señala cualquier conflicto antes de guardar.
+2. Aplica la misma regla en los puntos de creación de órdenes desde Solicitudes que correspondan en MT y MH. Revisa el bloque «Asignación desde la solicitud» en Supervisión y Gerencia, junto al flujo que arma y guarda el registro logístico. Comprueba también la edición de una orden abierta para que elegir manualmente como motorista a alguien que figura como operador no deje a la misma ficha repetida.
+3. En Logística, revisa la fuente compartida que alimenta nombres, personas, firmas y cálculo del vale (incluido el PDF). Una persona repetida como operador y motorista debe contar una sola vez, conservando el rol de Motorista donde se muestre. Usa la ficha cuando exista y, para registros antiguos, evita fusionar homónimos con un dato ambiguo. Conserva comidas y turnos legítimos de la misma persona. Prueba el caso de una orden abierta que ya trae el duplicado. Los vales ya emitidos conservan su registro histórico salvo que el propietario autorice una corrección.
+4. Prueba con fichas ficticias los casos de retiro, entrega, renta con grúa y renta sin vehículo. Incluye motorista y operador diferentes, cada uno de los dos motoristas elegibles, ambos seleccionados, ninguno seleccionado, y el mismo motorista repetido en una orden abierta. Comprueba que el vale mostrado y compartido tenga una sola persona y una sola firma por ese motorista, y que su importe no aumente por el duplicado. Presenta los resultados al propietario antes de publicar.
