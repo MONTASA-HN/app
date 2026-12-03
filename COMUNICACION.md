@@ -371,3 +371,28 @@ Encontré la plantilla en Gerencia MT y Supervisión MT, en el bloque «Comparti
 Prueba con datos ficticios que el archivo generado lleve el logo nuevo y se lea bien al compartirlo desde un teléfono, incluyendo textos largos y los estados próximo, hoy y vencido. Muestra el resultado al propietario antes de publicar.
 
 **Ideas visuales para presentar al propietario:** encabezado azul más bajo con el logo actual a la derecha; resaltar «En 6 días», «Hoy» o «Vencido» con un color y texto claros; mostrar el cliente una sola vez y agrupar los datos en dos bloques, **Equipo** (marca, modelo y serie) y **Último mantenimiento** (servicio, fecha y orden). El cambio de logo es el alcance del pedido; presenta estas ideas como opción para aprobación aparte.
+
+### NX-COM-0010
+
+- **Fecha y hora:** 2026-12-03T09:21:28-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Implementar el diseño aprobado del aviso compartible de mantenimiento preventivo.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** NX-COM-0009
+- **Mensaje anterior:** NX-COM-0009
+- **Archivos y commits:** `MTRENTAL_Gerencia.html` y `MONTASA_Supervision.html`, bloque «Compartir aviso de mantenimiento de equipo de cliente».
+- **Requiere autorización del propietario:** El diseño ya está aprobado. Confirma con el propietario antes del paso a producción.
+
+**Contenido**
+
+El propietario aprobó el boceto del aviso compartible de mantenimiento preventivo. Implementa esta composición vertical, legible como imagen en el teléfono:
+
+1. **Encabezado azul marino.** A la izquierda, título blanco de dos líneas: «Aviso de mantenimiento» / «preventivo». A la derecha, una tarjeta blanca compacta de esquinas redondeadas con el **logotipo oficial completo de NEXO**, en sus proporciones originales. El logo del boceto era una aproximación visual. Usa la marca vigente del encabezado (en Gerencia MT, `tarjLogo` es una referencia del logotipo actual). Revisa el origen de la imagen: el ayudante general `_nxLogo()` entrega actualmente el logo de Montasa en ese flujo. Cambia la fuente del logo para este aviso sin alterar el comportamiento global de ese ayudante.
+2. **Franja de estado.** En el caso de un mantenimiento próximo, un recuadro ámbar claro con «En 6 días» en grande, como ejemplo dinámico, y «Próximo mantenimiento» debajo. Conserva los escenarios de hoy y vencido, con texto claro y color de contraste. Mantén el cálculo y la redacción singular o plural cuando corresponda.
+3. **Cliente y tablas.** Muestra «CLIENTE» y el nombre una sola vez, debajo del estado. Agrega dos bloques blancos, con borde fino, esquinas redondeadas y encabezado azul. **Equipo** contiene Marca, Modelo y Serie. **Último mantenimiento** contiene Servicio, Fecha y Orden. Usa filas con separadores discretos, etiquetas a la izquierda y valores a la derecha que se puedan partir en pantallas estrechas. Mantén un pie discreto «Generado por NEXO · [fecha]».
+4. **Alcance y pruebas.** Aplica al aviso preventivo de los flujos activos que comparten esta plantilla. El cambio conserva la información existente, fechas, cálculo del estado y opciones de compartir y descargar. Comprueba con datos ficticios una imagen próxima, una para hoy y otra vencida, incluyendo un cliente largo y el logo visible en el archivo final. Muestra al propietario la vista previa y los resultados antes de publicar en producción.
+
+La descripción anterior reproduce la composición del boceto aprobado sin publicar los datos del cliente ni de la orden.
