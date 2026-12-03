@@ -347,3 +347,27 @@ El propietario pidió que NEXO reconozca a los **dos motoristas autorizados de g
 2. Aplica la misma regla en los puntos de creación de órdenes desde Solicitudes que correspondan en MT y MH. Revisa el bloque «Asignación desde la solicitud» en Supervisión y Gerencia, junto al flujo que arma y guarda el registro logístico. Comprueba también la edición de una orden abierta para que elegir manualmente como motorista a alguien que figura como operador no deje a la misma ficha repetida.
 3. En Logística, revisa la fuente compartida que alimenta nombres, personas, firmas y cálculo del vale (incluido el PDF). Una persona repetida como operador y motorista debe contar una sola vez, conservando el rol de Motorista donde se muestre. Usa la ficha cuando exista y, para registros antiguos, evita fusionar homónimos con un dato ambiguo. Conserva comidas y turnos legítimos de la misma persona. Prueba el caso de una orden abierta que ya trae el duplicado. Los vales ya emitidos conservan su registro histórico salvo que el propietario autorice una corrección.
 4. Prueba con fichas ficticias los casos de retiro, entrega, renta con grúa y renta sin vehículo. Incluye motorista y operador diferentes, cada uno de los dos motoristas elegibles, ambos seleccionados, ninguno seleccionado, y el mismo motorista repetido en una orden abierta. Comprueba que el vale mostrado y compartido tenga una sola persona y una sola firma por ese motorista, y que su importe no aumente por el duplicado. Presenta los resultados al propietario antes de publicar.
+
+### NX-COM-0009
+
+- **Fecha y hora:** 2026-12-03T09:17:51-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Usar el logo actual de NEXO en el aviso compartible de mantenimiento preventivo.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MTRENTAL_Gerencia.html` y `MONTASA_Supervision.html`, bloque «Compartir aviso de mantenimiento de equipo de cliente».
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción y antes de adoptar un rediseño.
+
+**Contenido**
+
+El propietario solicita sustituir el logo de Montasa que sale en la esquina superior derecha del **Aviso de mantenimiento preventivo** por el **logo actual oficial de NEXO**. Usa el logotipo completo que ya utiliza la app, con su marca y proporciones originales. Comprueba cuál es el recurso oficial vigente en el encabezado de NEXO y reutilízalo; evita sustituirlo por un ícono cuadrado o recrearlo. Dale el contraste necesario en el fondo azul y espera a que el logo esté listo antes de generar la imagen compartible.
+
+Encontré la plantilla en Gerencia MT y Supervisión MT, en el bloque «Compartir aviso de mantenimiento de equipo de cliente». Comprueba cuáles de los flujos que generan este aviso están activos, incluidas las órdenes con prefijo MH que pasan por ese flujo, y aplica el cambio a la plantilla en los puntos que correspondan. Conserva los datos del aviso, el cálculo de los días y el funcionamiento de compartir y descargar.
+
+Prueba con datos ficticios que el archivo generado lleve el logo nuevo y se lea bien al compartirlo desde un teléfono, incluyendo textos largos y los estados próximo, hoy y vencido. Muestra el resultado al propietario antes de publicar.
+
+**Ideas visuales para presentar al propietario:** encabezado azul más bajo con el logo actual a la derecha; resaltar «En 6 días», «Hoy» o «Vencido» con un color y texto claros; mostrar el cliente una sola vez y agrupar los datos en dos bloques, **Equipo** (marca, modelo y serie) y **Último mantenimiento** (servicio, fecha y orden). El cambio de logo es el alcance del pedido; presenta estas ideas como opción para aprobación aparte.
