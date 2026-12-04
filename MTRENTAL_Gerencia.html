@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ead25a21d57d';
+  var APP_VERSION='9cdaac09c4ff';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -16522,8 +16522,13 @@ function _cliOrdenAlCerrar(o){
             dias: d.dias, descuentaVacaciones: d.descuenta, periodo: c.corte, proporcional: pr || null, fechaIngreso: c.fechaIngreso || '', texto: d.texto || textoAuto(c, d.motivo, d.dias, d.descuenta, d.desde, d.hasta), creado: Date.now() };
           // (NX-COM-0011) número AP reservado en la base (no se repite con RRHH); sin doble toque; al guardar se abre «✍️ Firmas» (se puede cerrar y firmar después)
           var bt = w.querySelector('[data-g]'); if(bt){ if(bt.disabled) return; bt.disabled = true; bt.textContent = 'Guardando…'; }
-          (window._apF ? window._apF.reservarAP(R, reg.correlativo) : Promise.resolve(reg.correlativo)).then(function(n){ reg.correlativo = n; return escribir('acciones/' + id, reg); })
-            .then(function(){ w.remove(); aviso('Acción ' + reg.correlativo + ' guardada ✓'); datos.acciones[id] = reg; if(window._apF) window._apF.abrir(reg, ctxFirmas()); })   // queda guardada en la app; el PDF se saca desde «Acciones de personal» si se necesita
+          // (NX-COM-0013) personal de Gerencia (menos el AI Planner): el jefe inmediato firma aquí PARA guardar; el colaborador firma en su teléfono
+          var empF = c.empleadoId && datos.empleados[c.empleadoId] ? c.empleadoId : null;
+          var conJefe = !!(window._apF && window._apF.flujoColab && window._apF.flujoColab(empF ? datos.empleados[empF] : null, c));
+          (conJefe ? window._apF.guardarConJefe(R, reg, empF, ctxFirmas())
+            : (window._apF ? window._apF.reservarAP(R, reg.correlativo) : Promise.resolve(reg.correlativo)).then(function(n){ reg.correlativo = n; return escribir('acciones/' + id, reg); }))
+            .then(function(r){ if(r === 'cancelado'){ if(bt){ bt.disabled = false; bt.textContent = 'Guardar'; } aviso('No se guardó: falta la firma del jefe inmediato', true); return; }
+              w.remove(); aviso('Acción ' + reg.correlativo + ' guardada ✓'); datos.acciones[id] = reg; if(window._apF) window._apF.abrir(reg, ctxFirmas()); })   // queda guardada en la app; el PDF se saca desde «Acciones de personal» si se necesita
             .catch(function(e){ if(bt){ bt.disabled = false; bt.textContent = 'Guardar'; } aviso('No se guardó: ' + e.message, true); });
         }, '🔒 Guardar acción de personal');
       });
@@ -16545,7 +16550,7 @@ function _cliOrdenAlCerrar(o){
   }
   // ── Documento «Acción de personal» (original y copia, como el formato de Excel) ─────
   function documento(a, imprimir){
-    if(window._apF){ window._apF.documento(a, imprimir ? 'imprimir' : 'descargar'); return; }   // (NX-COM-0011) una sola hoja, con las firmas guardadas
+    if(window._apF && (!window._apF.usaFirmas || window._apF.usaFirmas(a))){ window._apF.documento(a, imprimir ? 'imprimir' : 'descargar'); return; }   // (NX-COM-0011) una sola hoja, con las firmas guardadas · (NX-COM-0013) las de antes de las firmas: documento anterior
     var logo = (typeof _LOGO_MONTASA_B64 !== 'undefined') ? _LOGO_MONTASA_B64 : '';
     var x = function(m){ return a.motivo === m ? '☒' : '☐'; };
     var celda = function(m){ return '<td>' + x(m) + ' ' + m + '</td>'; };
@@ -21033,11 +21038,31 @@ async function _mantCompartirAviso(equipoId){
 //  rrhh/apContador/<raíz> = último número AP de esa empresa (Gerencia y RRHH sacan el número de aquí: no se repite).
 // Documento: UNA sola hoja (antes original y copia en la misma hoja), mismo formato RRHH-FO-013 v06, con las firmas guardadas.
 // Anular no cambia: el documento conserva sus firmas y lleva el sello ANULADA; una acción anulada ya no se firma.
+// ── (NX-COM-0013, 2026-12-04, Miguel) PERSONAL DE GERENCIA: el colaborador firma en SU teléfono ──────────────────────────────────
+//  · Acciones que Gerencia MT/MH hace a su personal (todos menos el AI Planner): el jefe inmediato (Miguel, teléfono con permiso de
+//    Gerencia) firma AL GUARDAR (sin su firma no se guarda); el colaborador firma en su teléfono, en «📄 Mis acciones de personal» de
+//    Técnicos, Logística o Supervisión; si no tiene teléfono aprobado, firma en el de Gerencia (o en el suyo cuando se lo aprueben).
+//    RRHH firma de último en NEXO RRHH, como antes. La acción lleva flujo:'colaborador' y empId (su ficha).
+//  · rrhh/apMias/<empId>/<apId> = '<raíz>': el teléfono de esa ficha lee solo esas acciones y sus firmas (reglas v11).
+//  · El colaborador solo VE su acción (sin PDF ni compartir); se actualiza sola cuando firma RRHH. Al abrir la app, si tiene una por
+//    firmar, sale el aviso «Tienes una acción de personal por firmar» (hasta que firme).
+//  · El resto del personal (lo que se hace en RRHH, el AI Planner) sigue como estaba. Las acciones de ANTES de las firmas (creadas antes
+//    del 04/12/2026 08:24, cuando se publicaron) se quedan con el documento anterior (original y copia), sin firmas con el dedo.
 (function(){
   if(window._apF) return;
   var QUIENES = ['colaborador', 'jefe', 'rrhh'];
   var NOMBRE = { colaborador: 'Colaborador', jefe: 'Jefe inmediato', rrhh: 'Recursos Humanos' };
   var idx = {}, idxOk = false, sinPermiso = false, escuchando = false, imgs = {};
+  var RUTA = String(location.pathname || ''), MODO = /gerencia/i.test(RUTA) ? 'ger' : /rrhh/i.test(RUTA) ? 'rrhh' : 'colab';
+  var CORTE = 1796397890000;   // 04/12/2026 08:24 (Honduras): se publicaron las firmas con el dedo (d1c359e)
+  var tels = {}, telOk = false;   // Gerencia: fichas con teléfono aprobado
+  function vieja(a){ return !a || !(+a.creado >= CORTE); }
+  function nuevo(a){ return !!a && a.flujo === 'colaborador'; }
+  function usaFirmas(a){ return !vieja(a); }
+  // ¿esta acción de Gerencia va con el flujo nuevo? (personal de Gerencia menos el AI Planner)
+  function flujoColab(emp, c){ if(MODO !== 'ger') return false; var cargo = String((emp && emp.cargo) || (c && c.posicion) || ''); return !/\bA\.?\s*I\.?\s*PLANNER\b/i.test(cargo); }
+  // ¿el colaborador tiene teléfono aprobado? true / false / null (todavía no se sabe)
+  function telefono(a){ if(!a || !a.empId) return false; if(!telOk) return null; return !!tels[a.empId]; }
   // El aviso de abajo de NEXO RRHH («… guardada ✓») se vuelve invisible pero se quedaba tapando los toques en ese lugar, justo donde
   // caen los botones de estas ventanas (✅ Guardar firma). Ahora deja pasar el toque, igual que el aviso de Gerencia.
   try{ var stToast = document.createElement('style'); stToast.textContent = '#rh-toast{pointer-events:none}'; (document.head || document.documentElement).appendChild(stToast); }catch(e){}
@@ -21057,24 +21082,30 @@ async function _mantCompartirAviso(equipoId){
 
   // ── Estado de las firmas (lo liviano, en vivo) ─────────────────────────
   function escuchar(){
-    if(escuchando || !db()) return; escuchando = true;
+    if(MODO === 'colab' || escuchando || !db()) return; escuchando = true;   // el teléfono del colaborador escucha solo SUS acciones (más abajo)
     db().ref('rrhh/apFirmas').on('value', function(s){ idx = s.val() || {}; idxOk = true; sinPermiso = false; avisar(); },
       function(e){ console.warn('firmas AP', e && e.code); idxOk = true; sinPermiso = true; escuchando = false; avisar();
         setTimeout(escuchar, 60000); });   // las reglas nuevas aún no están publicadas o el teléfono no tiene permiso: se reintenta solo
+    // (NX-COM-0013) Gerencia: qué fichas tienen teléfono aprobado (para saber si el colaborador firma en el suyo o aquí)
+    if(MODO === 'ger') db().ref('accesos').on('value', function(s){ var v = s.val() || {}, t = {};
+      Object.keys(v).forEach(function(u){ var r = v[u]; if(r && r.estado === 'aprobado' && r.empleadoId) t[r.empleadoId] = true; }); tels = t; telOk = true; avisar(); }, function(){ telOk = false; });
   }
   function estado(a){ var f = (a && idx[a.id]) || {}; var n = (f.colaborador ? 1 : 0) + (f.jefe ? 1 : 0) + (f.rrhh ? 1 : 0);
     return { colaborador: f.colaborador || null, jefe: f.jefe || null, rrhh: f.rrhh || null, n: n, dos: !!(f.colaborador && f.jefe) }; }
-  function pendienteRRHH(a){ if(!a || a.anulada) return false; var e = estado(a); return e.dos && !e.rrhh; }
+  function pendienteRRHH(a){ if(!a || a.anulada || vieja(a)) return false; var e = estado(a); return e.dos && !e.rrhh; }
+  function pendienteColab(a){ if(!a || a.anulada || vieja(a) || !nuevo(a)) return false; var e = estado(a); return !!e.jefe && !e.colaborador; }
   function textoPendiente(a){ var m = String(a.motivo || '').toLowerCase(); return 'Acción de ' + (a.motivo === 'VACACIONES' ? 'vacaciones' : m || 'personal') + ' pendiente de firma RRHH'; }
   function resumen(a){
-    if(!idxOk) return '';
+    if(!idxOk || vieja(a)) return '';   // (NX-COM-0013) las acciones de antes: documento anterior, sin firmas con el dedo
     if(sinPermiso) return '<div style="font-size:12px;color:#8a6d00;margin-top:5px">✍️ Firmas: falta activarlas en la base</div>';
     var e = estado(a), p = function(q, t){ return (e[q] ? '<span style="color:#1a7f37;font-weight:700">✓ ' + t + '</span>' : '<span style="color:#98a2b3">○ ' + t + '</span>'); };
     return '<div style="font-size:12px;margin-top:5px;color:#475467">✍️ ' + p('colaborador', 'Colaborador') + ' · ' + p('jefe', 'Jefe') + ' · ' + p('rrhh', 'RRHH')
-      + (pendienteRRHH(a) ? ' <span style="background:#fff4e5;color:#b45309;font-weight:700;border-radius:999px;padding:1px 7px;font-size:11px">Falta RRHH</span>' : '') + '</div>';
+      + (pendienteRRHH(a) ? ' <span style="background:#fff4e5;color:#b45309;font-weight:700;border-radius:999px;padding:1px 7px;font-size:11px">Falta RRHH</span>' : '')
+      + (MODO !== 'colab' && pendienteColab(a) ? ' <span style="background:#eef4ff;color:#1f3864;font-weight:700;border-radius:999px;padding:1px 7px;font-size:11px">' + (telefono(a) === false ? (MODO === 'ger' ? 'Sin teléfono: firma aquí' : 'Sin teléfono: firma en Gerencia') : telefono(a) === null ? 'Falta la firma del colaborador' : 'Firma en su teléfono') + '</span>' : '') + '</div>';
   }
   // Botones de la tarjeta de la acción. pre = prefijo de data-a de cada app ('' en Gerencia, 'vac-' en RRHH); attrs = data-id/data-r
   function botones(a, pre, attrs){
+    if(vieja(a)) return '';
     var e = estado(a);
     return '<button type="button" class="bt" data-a="' + pre + 'apf-firmas" ' + attrs + '>✍️ Firmas ' + (idxOk && !sinPermiso ? e.n + '/3' : '') + '</button>'
       + (e.dos ? '<button type="button" class="bt" data-a="' + pre + 'apf-compartir" ' + attrs + '>📤 Compartir PDF</button>' : '');
@@ -21136,7 +21167,7 @@ async function _mantCompartirAviso(equipoId){
   // ── Documento de UNA hoja ────────────────────────────────────────────────
   function docHTML(a, F){
     F = F || {};
-    var logo = (typeof _LOGO_MONTASA_B64 !== 'undefined') ? _LOGO_MONTASA_B64 : '';
+    var logo = (typeof _LOGO_MONTASA_B64 !== 'undefined') ? _LOGO_MONTASA_B64 : (function(){ try{ return new URL('icons/logo-montasa.png', location.href).href; }catch(e){ return ''; } })();   // (NX-COM-0013) apps sin el logo en el código
     var x = function(m){ return a.motivo === m ? '☒' : '☐'; }, celda = function(m){ return '<td>' + x(m) + ' ' + m + '</td>'; };
     var firma = function(q, txt, cls){ var f = F[q];
       return '<div class="fc' + (cls ? ' ' + cls : '') + '"><div class="fz">' + (f && f.img ? '<img src="' + f.img + '" alt="Firma">' : '') + '</div><div class="ln"></div><div class="fl">' + txt + '</div>'
@@ -21243,17 +21274,25 @@ async function _mantCompartirAviso(equipoId){
     w.addEventListener('click', function(e){ if(e.target === w || e.target.closest('[data-apx]')) w.remove(); });
     document.body.appendChild(w); return w;
   }
-  function verDoc(a, html){
-    var w = hoja('📄 ' + esc(a.correlativo) + ' · ' + esc(a.nombre || ''), '<div style="border:1px solid #d0d5dd;border-radius:10px;overflow:hidden;background:#f2f4f7"><div data-apsc style="width:100%;overflow:hidden"><iframe data-apdoc style="width:860px;height:1150px;border:0;background:#fff;transform-origin:0 0"></iframe></div></div>'
-      + '<div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap"><button type="button" data-apv="imp" style="' + BT + ';flex:1">🖨 Imprimir</button><button type="button" data-apv="pdf" style="' + BT + ';flex:1">⬇ PDF</button>'
-      + (estado(a).dos ? '<button type="button" data-apv="sh" style="' + BT + ';flex:1;background:#1f3864;color:#fff;border-color:#1f3864">📤 Compartir</button>' : '') + '</div>', 'apf-ver');
+  // op.soloVer (teléfono del colaborador): sin imprimir, PDF ni compartir; op.firmar: botón «✍️ Firmar como colaborador»
+  function verDoc(a, html, op){
+    op = op || {};
+    var bts = op.soloVer ? (op.firmar ? '<button type="button" data-apv="firmar" style="' + BT + ';flex:1;background:#2d6a2d;color:#fff;border-color:#2d6a2d">✍️ Firmar como colaborador</button>' : '')
+      : '<button type="button" data-apv="imp" style="' + BT + ';flex:1">🖨 Imprimir</button><button type="button" data-apv="pdf" style="' + BT + ';flex:1">⬇ PDF</button>'
+        + (usaFirmas(a) && estado(a).dos ? '<button type="button" data-apv="sh" style="' + BT + ';flex:1;background:#1f3864;color:#fff;border-color:#1f3864">📤 Compartir</button>' : '');
+    var fila = bts ? '<div style="display:flex;gap:8px;margin:' + (op.soloVer ? '0 0 10px' : '10px 0 0') + ';flex-wrap:wrap">' + bts + '</div>' : '';
+    var w = hoja('📄 ' + esc(a.correlativo) + ' · ' + esc(a.nombre || ''), (op.nota || '') + (op.soloVer ? fila : '') + '<div style="border:1px solid #d0d5dd;border-radius:10px;overflow:hidden;background:#f2f4f7"><div data-apsc style="width:100%;overflow:hidden"><iframe data-apdoc style="width:860px;height:1150px;border:0;background:#fff;transform-origin:0 0"></iframe></div></div>'
+      + (op.soloVer ? '' : fila), 'apf-ver');
+    w._apId = a.id;
     w.querySelector('[data-apin]').style.maxWidth = '900px';
     var fr = w.querySelector('[data-apdoc]'), sc = w.querySelector('[data-apsc]'); fr.srcdoc = html;
     var ajustar = function(){ var k = Math.min(1, sc.clientWidth / 860); fr.style.transform = 'scale(' + k + ')'; sc.style.height = Math.round(1150 * k) + 'px'; };
     setTimeout(ajustar, 0); window.addEventListener('resize', ajustar);
     w.addEventListener('click', function(e){ var b = e.target.closest('[data-apv]'); if(!b) return; var q = b.getAttribute('data-apv');
       if(q === 'imp') imprimir(html); else if(q === 'pdf'){ aviso('📄 Preparando el PDF…'); pdfBlob(html).then(function(bl){ bajar(bl, nombreArchivo(a)); }).catch(function(er){ aviso(er.message, true); }); }
-      else if(q === 'sh'){ aviso('📄 Preparando el PDF…'); pdfBlob(html).then(function(bl){ return entregar(bl, nombreArchivo(a)); }).catch(function(er){ aviso(er.message, true); }); } });
+      else if(q === 'sh'){ aviso('📄 Preparando el PDF…'); pdfBlob(html).then(function(bl){ return entregar(bl, nombreArchivo(a)); }).catch(function(er){ aviso(er.message, true); }); }
+      else if(q === 'firmar' && op.firmar) op.firmar(); });
+    return w;
   }
   // Recuadro grande para firmar (igual que en las órdenes y el acuse): pantalla completa; el teléfono en vertical firma girado a horizontal.
   // 💾 Guardar firma · 🧹 Limpiar · Cancelar. No deja guardar un recuadro vacío. Devuelve la firma recortada (PNG transparente, máx. 600×200).
@@ -21331,12 +21370,21 @@ async function _mantCompartirAviso(equipoId){
     if(!abierta || !abierta.w.isConnected){ abierta = null; return; }
     var a = abierta.a, ctx = abierta.ctx, e = estado(a), c = abierta.w.querySelector('[data-apc]'), g = abierta.guardando;
     var fila = function(q, icono){
-      var f = e[q], img = imgs[a.id + '|' + q], der;
+      var f = e[q], img = imgs[a.id + '|' + q], der, sub = '';
+      var BTF = '<button type="button" data-apq="' + q + '" style="' + BT + ';background:#1f3864;color:#fff;border-color:#1f3864">✍️ Firmar</button>';
+      var txt = function(t){ return '<span style="font-size:12px;color:#667085;text-align:right;display:block;max-width:190px">' + esc(t) + '</span>'; };
       if(f) der = '<div style="text-align:right"><div style="color:#1a7f37;font-weight:800;font-size:13px">✓ Firmado</div><div style="font-size:11.5px;color:#667085">' + fmtTs(f.ts) + '</div></div>';
       else if(g === q) der = '<span style="font-size:13px;color:#1f3864;font-weight:700">Guardando…</span>';
       else if(a.anulada) der = '<span style="font-size:12px;color:#98a2b3">Anulada</span>';
       else if(sinPermiso) der = '<span style="font-size:12px;color:#8a6d00">Falta activar en la base</span>';
       else if(!idxOk) der = '<span style="font-size:12px;color:#98a2b3">Cargando…</span>';
+      // (NX-COM-0013) personal de Gerencia: el colaborador firma en su teléfono; aquí solo si no tiene teléfono aprobado
+      else if(nuevo(a) && q === 'colaborador'){
+        var t = telefono(a);
+        if(MODO === 'ger' && ctx.puedeColJefe && t === false){ der = BTF; sub = 'No tiene teléfono aprobado: puede firmar aquí, o en su teléfono cuando se lo aprueben.'; }
+        else der = txt(t === false ? 'No tiene teléfono aprobado: firma en un teléfono de Gerencia' : t === null ? 'Firma en su teléfono o, si no tiene, en Gerencia' : 'Firma en su teléfono, en «Mis acciones de personal»');   // null: este teléfono no ve los accesos (RRHH)
+      }
+      else if(nuevo(a) && q === 'jefe') der = MODO === 'ger' && ctx.puedeColJefe ? BTF : txt('Firma el jefe inmediato en Gerencia');
       else if(q === 'rrhh'){
         if(!ctx.puedeRRHH) der = '<span style="font-size:12px;color:#667085;text-align:right;display:block;max-width:190px">' + esc(ctx.porQueRRHH || 'Se firma en NEXO RRHH') + '</span>';
         else if(!e.dos) der = '<span style="font-size:12px;color:#b45309;text-align:right;display:block;max-width:190px">Primero firman el colaborador y el jefe inmediato</span>';
@@ -21345,7 +21393,8 @@ async function _mantCompartirAviso(equipoId){
         : '<span style="font-size:12px;color:#667085;text-align:right;display:block;max-width:190px">' + esc(ctx.porQueColJefe || 'Se firma en el teléfono de Gerencia') + '</span>';
       return '<div style="display:flex;align-items:center;gap:10px;border:1px solid ' + (f ? '#abefc6' : '#e4e7ec') + ';background:' + (f ? '#f6fef9' : '#fff') + ';border-radius:12px;padding:10px 12px;margin-top:8px">'
         + '<div style="font-size:22px">' + icono + '</div><div style="flex:1;min-width:0"><div style="font-weight:800;color:#1f3864;font-size:14.5px">' + NOMBRE[q] + '</div>'
-        + (f && img ? '<img src="' + img + '" alt="" style="max-height:38px;max-width:150px;margin-top:2px;display:block">' : '') + '</div>' + der + '</div>';
+        + (f && img ? '<img src="' + img + '" alt="" style="max-height:38px;max-width:150px;margin-top:2px;display:block">' : '')
+        + (sub ? '<div style="font-size:11.5px;color:#b45309;margin-top:2px">' + esc(sub) + '</div>' : '') + '</div>' + der + '</div>';
     };
     c.innerHTML = '<div style="font-size:13px;color:#475467">' + esc(a.nombre || ((a.nombres || '') + ' ' + (a.apellidos || ''))) + ' · <b>' + esc(a.motivo || '') + '</b> · ' + fmt(a.desde) + (a.hasta && a.hasta !== a.desde ? ' al ' + fmt(a.hasta) : '')
       + (num(a.dias) ? ' · ' + num(a.dias) + ' día' + (num(a.dias) === 1 ? '' : 's') : '') + '</div>'
@@ -21366,6 +21415,8 @@ async function _mantCompartirAviso(equipoId){
     if(a.anulada || e[quien]) return;
     if(quien === 'rrhh' && (!ctx.puedeRRHH || !e.dos)) return;
     if(quien !== 'rrhh' && !ctx.puedeColJefe) return;
+    if(nuevo(a) && quien === 'colaborador' && !(MODO === 'ger' && telefono(a) === false)) return;   // (NX-COM-0013) firma en su teléfono
+    if(nuevo(a) && quien === 'jefe' && MODO !== 'ger') return;
     var pedir = function(){
       firmar('✍️ ' + NOMBRE[quien] + ' — ' + esc(a.correlativo) + ' · ' + esc(a.nombre || '')).then(function(png){
         if(!png) return;
@@ -21384,8 +21435,150 @@ async function _mantCompartirAviso(equipoId){
   }
   document.addEventListener('nx-apf', function(){ try{ pintarVentana(); }catch(e){} });
 
+  // ══ (NX-COM-0013) GERENCIA: guardar la acción CON la firma del jefe inmediato (todo en una sola escritura) ══
+  // reg = la acción armada por Gerencia; empId = ficha del colaborador (null si su registro de vacaciones no tiene ficha: firma en Gerencia).
+  // Devuelve 'ok' o 'cancelado' (si no firmó). Sin la firma del jefe la acción NO se guarda.
+  function guardarConJefe(R, reg, empId, ctx){
+    if(!ctx || !ctx.puedeColJefe) return Promise.reject(new Error('Solo un teléfono con permiso de Gerencia puede firmar como jefe inmediato.'));
+    if(!db()) return Promise.reject(new Error('Sin conexión con la base.'));
+    reg.flujo = 'colaborador'; reg.empId = empId || null;
+    var muestra = { id: reg.id, correlativo: 'Nueva acción', nombre: reg.nombre };
+    var pedir = function(){
+      return firmar('✍️ Jefe inmediato — firma para guardar la acción de ' + esc(reg.nombre || '')).then(function(png){
+        if(!png) return 'cancelado';
+        return confirmar(muestra, 'jefe', png).then(function(r){
+          if(r === 'otra') return pedir();
+          if(r !== 'si') return 'cancelado';
+          return conectado().then(function(si){
+            if(!si) throw new Error('📵 Sin señal: la acción NO se guardó. Vuelve a intentarlo cuando haya señal.');
+            return reservarAP(R, reg.correlativo);
+          }).then(function(n){
+            reg.correlativo = n;
+            var u = {}; u['rrhh/' + R + '/acciones/' + reg.id] = reg; if(empId) u['rrhh/apMias/' + empId + '/' + reg.id] = R;
+            u['rrhh/apFirmas/' + reg.id + '/jefe'] = { ts: TS(), uid: miUid(), equipo: equipo() }; u['rrhh/apFirmasImg/' + reg.id + '/jefe'] = png;
+            return conTiempo(db().ref().update(u), 25000, 'SIN_RESPUESTA').then(null, function(e){
+              // ¿llegó de todas formas? (la confirmación se perdió)
+              return conTiempo(db().ref('rrhh/apFirmas/' + reg.id + '/jefe').once('value'), 10000).then(function(s){ if(s.val()) return; throw e; }, function(){ throw e; });
+            }).then(function(){ imgs[reg.id + '|jefe'] = png; var x = idx[reg.id] || {}; if(!x.jefe) idx[reg.id] = Object.assign({}, x, { jefe: { ts: Date.now(), uid: miUid() } }); avisar(); return 'ok'; },
+              function(e){ var m = String(e && (e.code || e.message) || e);
+                throw new Error(/permission/i.test(m) ? 'No se guardó: falta publicar las reglas nuevas de la base (v11).' : m === 'SIN_RESPUESTA' ? 'No se guardó: la base no respondió. Revisa la señal y vuelve a intentarlo.' : (e && e.message || m)); });
+          });
+        });
+      });
+    };
+    return pedir();
+  }
+
+  // ══ (NX-COM-0013) TELÉFONO DEL COLABORADOR (Técnicos, Logística, Supervisión): «📄 Mis acciones de personal» ══
+  // Solo sus acciones (rrhh/apMias/<su ficha>), en vivo: la acción, el estado de las firmas y las imágenes. Solo ver y firmar como colaborador.
+  var mias = {}, oyen = {}, yo = null, colabSinPermiso = false, firmandoColab = false, avisoT = null;
+  var TOP = (function(){ try{ return window.top && window.top.document ? window.top : window; }catch(e){ return window; } })();
+  function persona(){ var r = (window._nxAcceso || {}).registro; return r && r.estado === 'aprobado' && r.empleadoId ? { empId: String(r.empleadoId), raiz: r.empleadoEmpresa || '' } : null; }
+  function nombreYo(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim(); }
+  function arrancarColab(){
+    if(MODO !== 'colab' || !db() || colabSinPermiso) return;
+    var p = persona(); if(!p || (yo && yo.empId === p.empId)) return;
+    yo = p;
+    db().ref('rrhh/apMias/' + p.empId).on('value', function(s){
+      colabSinPermiso = false; var v = s.val() || {};
+      Object.keys(v).forEach(function(id){ if(!oyen[id]) seguir(id); });
+      Object.keys(oyen).forEach(function(id){ if(!v[id]) dejar(id); });
+      pintarColab();
+    }, function(){ colabSinPermiso = true; yo = null; setTimeout(function(){ colabSinPermiso = false; arrancarColab(); }, 120000); });   // reglas v11 aún sin publicar: se reintenta solo
+  }
+  function seguir(id){
+    var o = oyen[id] = { refs: [], acc: {} };
+    // la acción está en la empresa de su ficha; si lo trasladaron, en la otra (mismo id)
+    ['montasa', 'monhaco'].forEach(function(r){ var ref = db().ref('rrhh/' + r + '/acciones/' + id), h = function(s){ o.acc[r] = s.val(); var a = o.acc.montasa || o.acc.monhaco;
+      if(a) mias[id] = Object.assign({}, a, { id: a.id || id }); else delete mias[id]; pintarColab(); };
+      ref.on('value', h, function(){}); o.refs.push([ref, h]); });
+    var rf = db().ref('rrhh/apFirmas/' + id), hf = function(s){ idx[id] = s.val() || {}; idxOk = true; pintarColab(); };
+    rf.on('value', hf, function(){}); o.refs.push([rf, hf]);
+  }
+  function dejar(id){ var o = oyen[id]; if(!o) return; o.refs.forEach(function(x){ try{ x[0].off('value', x[1]); }catch(e){} }); delete oyen[id]; delete mias[id]; delete idx[id]; }
+  function misLista(){ return Object.keys(mias).map(function(k){ return mias[k]; }).filter(function(a){ return a && !vieja(a); }).sort(function(x, y){ return (+y.creado || 0) - (+x.creado || 0); }); }
+  function porFirmar(){ return misLista().filter(pendienteColab); }
+  function firmaSig(a){ var e = estado(a); return [e.colaborador && e.colaborador.ts, e.jefe && e.jefe.ts, e.rrhh && e.rrhh.ts, !!a.anulada].join('|'); }
+  function visible(){ try{ var fe = window.frameElement; if(!fe) return true; var r = fe.getBoundingClientRect(); return r.width > 0 && r.height > 0 && getComputedStyle(fe).visibility !== 'hidden'; }catch(e){ return true; } }
+  function pintarColab(){
+    if(MODO !== 'colab' || !document.body) return;
+    var L = misLista(), P = porFirmar();
+    if(!document.getElementById('apf-css')){ var st = document.createElement('style'); st.id = 'apf-css';
+      st.textContent = '#apf-mis{position:fixed;left:12px;bottom:calc(86px + env(safe-area-inset-bottom));z-index:9700;display:none;align-items:center;gap:7px;background:#1f3864;color:#fff;border:2px solid #fff;border-radius:999px;padding:9px 14px;font:700 13.5px Arial,sans-serif;box-shadow:0 4px 14px rgba(15,23,42,.35);cursor:pointer}'
+        + '#apf-mis.on{display:flex}#apf-mis .n{background:#e63946;color:#fff;border-radius:999px;min-width:20px;height:20px;line-height:20px;text-align:center;font-size:11.5px;padding:0 5px;box-sizing:border-box}'
+        + '#apf-mis.mini{width:46px;height:46px;padding:0;justify-content:center;font-size:20px}';   // sin nada por firmar: pequeño, para no tapar la pantalla
+      document.head.appendChild(st); }
+    var b = document.getElementById('apf-mis');
+    if(!b){ b = document.createElement('button'); b.type = 'button'; b.id = 'apf-mis'; b.addEventListener('click', abrirMis); document.body.appendChild(b); }
+    b.classList.toggle('on', L.length > 0); b.classList.toggle('mini', !P.length);
+    b.title = 'Mis acciones de personal'; b.setAttribute('aria-label', 'Mis acciones de personal');
+    b.innerHTML = P.length ? '📄 Mis acciones de personal<span class="n">' + P.length + '</span>' : '📄';
+    var m = document.getElementById('apf-mis-win'); if(m) pintarMis(m);
+    var v = document.getElementById('apf-ver'); if(v && v._apSig && mias[v._apId] && v._apSig !== firmaSig(mias[v._apId])){ v._apSig = firmaSig(mias[v._apId]); verMia(mias[v._apId]); }   // firmó RRHH: se ve al momento
+    avisoColab(P);
+  }
+  // Aviso al abrir la app (y cuando llega una nueva): sale cada vez que se abre, hasta que firme. En la cápsula, una sola vez entre las dos apps.
+  function avisoColab(P){
+    var vistos = TOP.__apfAvisados = TOP.__apfAvisados || {};
+    if(!P.filter(function(a){ return !vistos[a.id]; }).length) return;
+    if(!visible() || document.getElementById('apf-fg') || document.getElementById('apf-aviso') || document.getElementById('apf-conf')){ clearTimeout(avisoT); avisoT = setTimeout(function(){ avisoColab(porFirmar()); }, 3000); return; }
+    P.forEach(function(a){ vistos[a.id] = 1; });
+    var w = hoja('✍️ Acción de personal por firmar', '<div style="font-size:14.5px;color:#344054;margin:2px 0 6px"><b>' + (P.length === 1 ? 'Tienes una acción de personal por firmar.' : 'Tienes ' + P.length + ' acciones de personal por firmar.') + '</b> Revísala y firma con el dedo.</div>'
+      + P.map(tarjeta).join('') + '<button type="button" data-apm="luego" style="' + BT + ';width:100%;margin-top:12px">Después</button>', 'apf-aviso');
+    w.addEventListener('click', clicMis);
+  }
+  function tarjeta(a){
+    var pend = pendienteColab(a);
+    return '<div style="border:1px solid ' + (pend ? '#f0b429' : '#e4e7ec') + ';background:' + (pend ? '#fffbeb' : '#fff') + ';border-radius:12px;padding:10px 12px;margin-top:8px' + (a.anulada ? ';opacity:.6' : '') + '">'
+      + '<div style="font-weight:800;color:#1f3864;font-size:14.5px">' + esc(a.correlativo) + ' · ' + esc(a.motivo || '') + (a.anulada ? ' <span style="color:#b42318;font-size:12px">ANULADA</span>' : '') + '</div>'
+      + '<div style="font-size:12.5px;color:#475467;margin-top:2px">' + fmt(a.desde) + (a.hasta && a.hasta !== a.desde ? ' al ' + fmt(a.hasta) : '') + (num(a.dias) ? ' · ' + num(a.dias) + ' día' + (num(a.dias) === 1 ? '' : 's') : '') + '</div>'
+      + resumen(a)
+      + '<button type="button" data-apm="ver" data-id="' + esc(a.id) + '" style="' + BT + ';width:100%;margin-top:8px' + (pend ? ';background:#2d6a2d;color:#fff;border-color:#2d6a2d' : '') + '">' + (pend ? '✍️ Ver y firmar' : '📄 Ver documento') + '</button></div>';
+  }
+  function abrirMis(){ var w = hoja('📄 Mis acciones de personal', '', 'apf-mis-win'); pintarMis(w); w.addEventListener('click', clicMis); }
+  function pintarMis(w){ var L = misLista(); w.querySelector('[data-apc]').innerHTML = '<div style="font-size:13px;color:#475467">' + esc(nombreYo()) + '</div>'
+    + (L.length ? L.map(tarjeta).join('') : '<div style="font-size:13px;color:#667085;margin-top:8px">No tienes acciones de personal.</div>')
+    + '<div style="font-size:11.5px;color:#667085;margin-top:10px">Tu copia en PDF te la manda Gerencia. Aquí ves la acción con sus firmas al día.</div>'; }
+  function clicMis(ev){ var b = ev.target.closest('[data-apm]'); if(!b) return; var w = ev.currentTarget, q = b.getAttribute('data-apm');
+    if(q === 'luego'){ w.remove(); return; }
+    if(q === 'ver'){ var a = mias[b.getAttribute('data-id')]; if(!a) return; if(w.id === 'apf-aviso') w.remove(); verMia(a); } }
+  function verMia(a){
+    var pend = pendienteColab(a), sig = firmaSig(a);
+    return docConFirmas(a).then(function(html){
+      var w = verDoc(a, html, { soloVer: true, firmar: pend ? function(){ firmarColab(a.id); } : null,
+        nota: pend ? '<div style="font-size:13px;color:#344054;margin:0 0 8px">Revisa tu acción de personal. Si está bien, toca <b>«✍️ Firmar como colaborador»</b>.</div>'
+          : a.anulada ? '<div style="font-size:13px;color:#b42318;font-weight:700;margin:0 0 8px">Esta acción fue anulada.</div>'
+          : estado(a).colaborador && estado(a).jefe && estado(a).rrhh ? '<div style="font-size:13px;color:#1a7f37;margin:0 0 8px">✓ Firmada por los tres: colaborador, jefe inmediato y Recursos Humanos.</div>'
+          : estado(a).colaborador && !estado(a).rrhh ? '<div style="font-size:13px;color:#1a7f37;margin:0 0 8px">✓ Ya firmaste. Falta la firma de Recursos Humanos.</div>' : '' });
+      w._apSig = sig;
+    }, function(e){ aviso(e && e.message || String(e), true); });
+  }
+  function firmarColab(id){
+    var a = mias[id]; if(!a || firmandoColab || !pendienteColab(a)) return;
+    var pedir = function(){
+      return firmar('✍️ Colaborador — ' + esc(a.correlativo) + ' · ' + esc(a.nombre || '')).then(function(png){
+        if(!png) return;
+        return confirmar(a, 'colaborador', png).then(function(r){
+          if(r === 'otra') return pedir();
+          if(r !== 'si') return;
+          firmandoColab = true; aviso('Guardando tu firma…');
+          return guardar(a.id, 'colaborador', png).then(function(r2){ aviso(r2 === 'ya' ? 'Tu firma ya había quedado guardada ✓' : '✍️ Tu firma quedó guardada ✓'); },
+            function(er){ alert(er && er.message || String(er)); }).then(function(){ firmandoColab = false; pintarColab(); });
+        });
+      });
+    };
+    pedir();
+  }
+  if(MODO === 'colab'){
+    document.addEventListener('nx-acceso', arrancarColab);
+    var tArr = setInterval(function(){ if(yo || colabSinPermiso){ clearInterval(tArr); return; } arrancarColab(); }, 2500);
+    setTimeout(arrancarColab, 300);
+  }
+
   window._apF = { escuchar: escuchar, estado: estado, pendienteRRHH: pendienteRRHH, textoPendiente: textoPendiente, resumen: resumen, botones: botones,
     reservarAP: reservarAP, abrir: abrir, documento: documento, compartir: compartir, docHTML: docHTML, guardar: guardar,
+    usaFirmas: usaFirmas, flujoColab: flujoColab, guardarConJefe: guardarConJefe, ver: function(a, html){ return verDoc(a, html); },   // (NX-COM-0013)
+    _colab: { mias: function(){ return mias; }, porFirmar: porFirmar, abrirMis: abrirMis, verMia: verMia, firmar: firmarColab, modo: MODO },
     listo: function(){ return idxOk && !sinPermiso; }, _idx: function(){ return idx; } };
 })();
 </script>
