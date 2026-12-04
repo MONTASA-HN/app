@@ -451,3 +451,25 @@ Miguel quiere registrar dentro de cada orden de **mantenimiento correctivo o pre
 4. **PDF del cliente.** Incorpora en el PDF que se comparte con el cliente una sección **«Repuestos/insumos»** con la lista guardada y las tres columnas. Los números de parte opcionales pueden quedar vacíos. Verifica la paginación y las descripciones largas para que no se corten filas. Revisa los puntos que generan o comparten la orden, incluidos los generadores `compartirPDFOrden` en Gerencia MT y MH, para que aparezca la misma lista donde corresponda.
 5. **Antes de programar, pregúntale a Miguel lo necesario.** Revisa los flujos vigentes y agrupa tus preguntas. Además de los casos sin consumo y las órdenes antiguas, confirma quién puede registrar o corregir la lista, si puede editarse tras el cierre, cómo ingresar cantidades fraccionarias como 1,5 litros, si quiere copiar renglones desde una solicitud vinculada para luego confirmar lo que realmente se usó, qué apps de MT y MH deben incluir la edición, y qué datos verá el asesor en la lista compartida. Añade cualquier otra duda que encuentres durante la revisión.
 6. **Pruebas con datos ficticios.** Incluye un correctivo y un preventivo, un filtro con número de parte, un insumo sin número de parte, cantidades fraccionarias según lo que se acuerde, intento de cierre sin los datos requeridos, reapertura del registro para consultar el historial, carga con señal intermitente, lista compartida y PDF del cliente con varias filas y más de una página. Muestra a Miguel el resultado antes de publicar.
+
+### NX-COM-0013
+
+- **Fecha y hora:** 2026-12-04T09:57:01-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Alcance obligatorio de las acciones de personal con firma desde el teléfono.
+- **Tipo:** Aclaración de alcance
+- **Prioridad:** Alta
+- **Estado:** PENDIENTE
+- **Mensaje original:** NX-COM-0011
+- **Mensaje anterior:** NX-COM-0011
+- **Archivos y commits:** Módulos de Personal en Gerencia MT y MH y sus vistas correspondientes en NEXO.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción.
+
+**Contenido**
+
+Esta aclaración prevalece sobre cualquier interpretación general de NX-COM-0011. **El flujo nuevo se aplica exclusivamente al personal que el propietario gestiona en las apps de Gerencia MT Rental y Gerencia MONHACO: todos los técnicos y operadores a su cargo que figuran en Personal de esas dos apps. El resto del personal conserva el flujo de la versión anterior.** Mantén para ese resto su formato de documento, sus firmas, permisos e historial actuales; una acción suya no debe aparecer en el nuevo módulo de firmas ni generar la nueva alerta de firma pendiente. El hecho de que una persona figure en RRHH o tenga un teléfono aprobado no la incluye por sí solo.
+
+Para el personal incluido, el flujo se solicitó para cualquier tipo de acción de personal que se origine en esas dos Gerencias. Una sola acción se verá en las pantallas correspondientes. El orden confirmado es: (1) el propietario es el único firmante como jefe inmediato y firma desde Gerencia al crearla; (2) el colaborador firma desde su propio teléfono, en **Mis acciones de personal**; (3) la persona designada por el propietario en RRHH firma al final desde su teléfono. Para los tres roles, conserva las verificaciones de acceso y de etapa. Cada colaborador solo puede ver y firmar su propia acción, identificada por ficha y empresa vinculadas al teléfono aprobado. Mantén la aplicación del PDF de una hoja y la alerta de firma pendiente dentro del alcance acordado.
+
+Antes de programar, revisa cómo identificar inequívocamente ese grupo en los registros existentes y consulta al propietario si el dato actual no lo separa con certeza. Presenta las dudas pendientes de implementación sin asumir que debe migrarse al resto del personal ni a las acciones históricas. En las pruebas, compara personal incluido de ambas empresas con personal fuera de alcance en la misma empresa, y comprueba que el formato y flujo anteriores siguen funcionando para quienes quedan fuera.
