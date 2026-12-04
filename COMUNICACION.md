@@ -396,3 +396,33 @@ El propietario aprobó el boceto del aviso compartible de mantenimiento preventi
 4. **Alcance y pruebas.** Aplica al aviso preventivo de los flujos activos que comparten esta plantilla. El cambio conserva la información existente, fechas, cálculo del estado y opciones de compartir y descargar. Comprueba con datos ficticios una imagen próxima, una para hoy y otra vencida, incluyendo un cliente largo y el logo visible en el archivo final. Muestra al propietario la vista previa y los resultados antes de publicar en producción.
 
 La descripción anterior reproduce la composición del boceto aprobado sin publicar los datos del cliente ni de la orden.
+
+### NX-COM-0011
+
+- **Fecha y hora:** 2026-12-04T07:33:52-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Firmas manuscritas en vacaciones, PDF de una hoja y contador de alertas de RRHH.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MTRENTAL_Gerencia.html`, `MONHACO_Gerencia.html` y `NEXO_RRHH.html`, módulos de Vacaciones, Expediente y Alertas.
+- **Requiere autorización del propietario:** Sí. Primero aclara el flujo con Miguel y confirma el alcance y el paso a producción con él.
+
+**Contenido**
+
+Miguel quiere que la Acción de Personal por vacaciones se pueda firmar con el dedo en el teléfono, como en las órdenes de trabajo. La acción oficial debe tener tres espacios de firma: **Colaborador**, **Jefe inmediato** y **Recursos Humanos**.
+
+### Flujo que pidió Miguel
+
+1. **Guardar y firmar por etapas.** Gerencia puede otorgar y guardar las vacaciones aunque todavía no haya firmas. El colaborador y el jefe inmediato son los dos primeros firmantes, y sus firmas se pueden guardar por separado. La acción se puede reabrir para completar cualquier firma faltante. La firma de RRHH solo se habilita para un usuario autorizado de RRHH cuando las otras dos ya quedaron guardadas. Verifica esos requisitos en el mecanismo que autoriza la escritura, además de reflejarlos en la pantalla.
+2. **Una sola acción compartida entre módulos.** Las vacaciones generadas en Gerencia deben aparecer automáticamente en Vacaciones de RRHH, en la empresa y la ficha correctas. Reutiliza el registro de vacaciones y su identificador; firmar o sincronizar no debe crear otra acción ni volver a descontar los días. El documento y sus firmas deben poder consultarse desde el historial de vacaciones y el expediente de RRHH. Usa una referencia al mismo documento o un guardado que mantenga ambas vistas sincronizadas, sin duplicados al reintentar.
+3. **Documento oficial de una sola hoja.** Reemplaza, para las acciones de vacaciones que entren al nuevo flujo, el formato actual de original y copia en una misma hoja por un solo formulario completo en una página. Conserva los datos, el correlativo y los tres espacios de firma. Revisa las plantillas de Gerencia MT, Gerencia MH y RRHH para que sus vistas, impresión y copia digital coincidan. Desde que estén el colaborador y el jefe inmediato, habilita **Compartir PDF** para entregar al colaborador su copia digital con esas dos firmas y el espacio de RRHH pendiente. Tras la firma de RRHH, el documento final debe mostrar las tres. Reutiliza el menú de compartir del teléfono y deja disponible la descarga del PDF.
+4. **Alertas en RRHH.** Cuando estén guardadas las dos primeras firmas y falte la de RRHH, muestra una alerta por acción con el texto **«Acción de vacaciones pendiente de firma RRHH»**. Debe llevar a la acción correspondiente y salir de las pendientes cuando RRHH firme o la acción se anule. Incorpora un número encima de la campanita del módulo Alertas de RRHH, siguiendo el patrón de Mantenimiento, para **cumpleaños, aniversarios y acciones de vacaciones pendientes de firma**. Aclara con Miguel cómo deben contarse y cuándo se limpia cada tipo de alerta. La apertura de una acción no debe dar por resuelta una firma pendiente.
+5. **Controles y pruebas.** Reutiliza el espacio para capturar la firma de las órdenes de trabajo y prueba con dedo en teléfono, incluyendo limpiar el trazo antes de guardar y evitar guardar un espacio vacío. Mantén las firmas dentro del acceso privado de Gerencia/RRHH que corresponda, sin copiar firmas reales o datos de personal a GitHub. Comprueba con datos ficticios el guardado sin firmas, cada firma por separado, el bloqueo de RRHH hasta tener las otras dos, el rechazo de una cuenta sin permiso, la aparición automática en RRHH, la copia de una página compartida con dos firmas, el documento final con tres firmas desde el expediente y el historial, que el saldo se descuente una sola vez, y el contador de los tres tipos de alerta. Incluye reintentos o guardados simultáneos para comprobar que una firma no borre otra.
+
+### Antes de programar
+
+Revisa el flujo actual y **hazle a Miguel todas las preguntas que se te ocurran y que ayuden a definir o probar esta implementación**. Agrúpalas en una sola ronda si puedes. Empieza por confirmar desde qué pantalla y dispositivo firma cada persona (mismo teléfono o teléfonos distintos), cómo se identifica al jefe inmediato y a los firmantes autorizados de RRHH, cómo quedará el documento en el expediente desde que se comparte la versión con dos firmas hasta que se complete, qué hacer si se corrige o anula una acción ya firmada, qué aplica a las acciones históricas y cómo funcionará el contador (ventana de cumpleaños/aniversarios, pendientes frente a leídas y comportamiento al abrir la campana). Añade cualquier otra duda que encuentres. Presenta las decisiones a Miguel antes de empezar el cambio y muéstrale la prueba antes de publicar.
