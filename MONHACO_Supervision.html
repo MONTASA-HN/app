@@ -380,7 +380,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='062ba277b1e9';
+  var APP_VERSION='ab1f72e8a6d7';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -5984,7 +5984,8 @@ function toggleCard(id){
 // Antes, al corregir en la orden la marca, el modelo o la serie se creaba una ficha NUEVA en cada corrección y la orden
 // seguía ligada a la vieja; el reporte (que sale de la ficha) mostraba lo viejo. Ahora, si la orden ya tiene ficha de
 // equipo de cliente, se corrige ESA ficha (solo el dato que se corrigió) y el historial de la orden. Si la serie corregida
-// ya es de otra ficha de cliente, la orden se liga a esa. Código y descripción que puso la app se rehacen; uno puesto a
+// ya es de otra ficha de cliente, la orden se liga a esa; si la ficha tenía otra serie y la usan OTRAS órdenes, la orden pasa a una
+// ficha propia con la serie nueva (Miguel 04/12: «Ficha aparte»). Código y descripción que puso la app se rehacen; uno puesto a
 // mano (E-11…) no se toca. Una ficha de «Equipos de MONHACO» no se toca (es copia de la flota de MONHACO).
 // Devuelve false si la orden no tiene ficha de cliente: entonces sigue como antes.
 function _nxCorregirFichaCliente(orden, campo){
@@ -6001,6 +6002,17 @@ function _nxCorregirFichaCliente(orden, campo){
     if(campo === 'clienteSerie' && U(nuevo) !== U(v.ser)){
       var otra = eqs.find(function(e){ return e && e !== f && e.esEquipoCliente && !e.equipoMH && U(e.serie) === U(nuevo); });
       if(otra){ orden.equipoId = otra.id; _nxHistFicha(orden, otra); return true; }
+      // (Miguel 04/12: «Ficha aparte») si OTRAS órdenes usan esta ficha con su serie anterior, esta orden pasa a una ficha
+      // propia con la serie nueva y las demás no cambian (dos máquinas en una ficha: MH-0119/MH-0120). Sin serie anterior: se le pone.
+      if(v.ser && _nxOtrasOrdenesFicha(f.id, orden.id)){
+        var nom2 = T(orden.clienteNombre) || v.nom, mar2 = T(orden.clienteMarca) || v.mar, mod2 = T(orden.clienteModelo) || v.mod;
+        var nf = { id: uid(), codigo: nuevo, desc: mar2 + ' ' + mod2 + (nom2 ? ' — ' + nom2 : ''), tipo: 'Equipos de cliente', esEquipoCliente: true, clienteNombre: nom2,
+          marca: mar2, modelo: mod2, serie: nuevo, cliente: nom2, estado: 'DISPONIBLE', combustible: '', ubicacion: nom2, horometro: '', observaciones: 'Equipo de cliente' };
+        DB.equipos.push(nf);
+        var ni = DB.equipos.length - 1; if(window._fbDB && window._fbReady) _fbRefPorId('monhaco/equipos/' + ni).set(nf);
+        orden.equipoId = nf.id; _nxHistFicha(orden, nf);
+        return true;
+      }
       c.serie = nuevo;
     }
     if(campo === 'clienteMarca' && nuevo !== v.mar) c.marca = nuevo;
@@ -6022,6 +6034,15 @@ function _nxCorregirFichaCliente(orden, campo){
     _nxHistFicha(orden, f);
     return true;
   }catch(e){ try{ console.warn('No se pudo corregir la ficha del equipo de cliente', e); }catch(_){} return false; }
+}
+// ¿Alguna OTRA orden (no la que se corrige) usa esta ficha? Mantenimiento, logística, soldadura, cortinas…
+function _nxOtrasOrdenesFicha(fichaId, ordenId){
+  try{
+    return ['preventivos','correctivos','soldaduras','revisiones','evaluaciones','logistica','cortinas','cortinasReg'].some(function(c){
+      var L = (typeof DB !== 'undefined' && DB) ? DB[c] : null; if(!L) return false;
+      return (Array.isArray(L) ? L : Object.values(L)).some(function(o){ return o && o.id !== ordenId && (o.equipoId === fichaId || o.equipoId2 === fichaId); });
+    });
+  }catch(e){ return true; }   // si no se puede saber: ficha aparte (no se toca la de otros)
 }
 // El historial de la orden ya cerrada (ordenesCerradas) guarda el equipo como texto: se pone al día con la ficha
 function _nxHistFicha(orden, f){
