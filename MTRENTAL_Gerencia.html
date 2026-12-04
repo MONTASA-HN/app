@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='b09a81222992';
+  var APP_VERSION='ead25a21d57d';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -10426,6 +10426,7 @@ function guardarPreventivo(finalizar=false){
       window._editandoOrden = null;
     }
     DB.preventivos.push(entry);
+    try{ if(window._ru) window._ru.alGuardarForm('prev', entry); }catch(e){}   // (NX-COM-0012) repuestos del formulario
     _ubicActualizarEquipo(entry.equipoId, entry.departamento, entry.ciudad);
     if(entry.ubicacionLink) _gpsFichaLink(entry.equipoId, entry.ubicacionLink);
     _gpsAutoLinkOrden(entry);
@@ -10776,6 +10777,7 @@ function guardarCorrectivo(finalizar=false){
       window._editandoOrden = null;
     }
     DB.correctivos.push(entry);
+    try{ if(window._ru) window._ru.alGuardarForm('corr', entry); }catch(e){}   // (NX-COM-0012) repuestos del formulario
     _ubicActualizarEquipo(entry.equipoId, entry.departamento, entry.ciudad);
     if(entry.ubicacionLink) _gpsFichaLink(entry.equipoId, entry.ubicacionLink);
     _gpsAutoLinkOrden(entry);
@@ -15044,6 +15046,7 @@ function _cliOrdenAlCerrar(o){
   function lugarMant(o){ return (o.ubicacion||'campo')==='plantel' ? 'En plantel' : 'Fuera del plantel'; }
   function repuestosDe(o){
     try{
+      var _ruL = window._ruPDF ? window._ruPDF(o) : null; if(_ruL !== null && _ruL !== undefined) return _ruL;   // (NX-COM-0012) lo que de verdad se usó; órdenes viejas sin lista: como antes
       var r = BD().repuestos || {}; var lst = (Array.isArray(r)?r:Object.values(r)).filter(function(x){ return x && x.ordenId===o.id; });
       var filas = '';
       lst.forEach(function(sr){ (sr.items||[]).forEach(function(it){
@@ -15112,6 +15115,7 @@ function _cliOrdenAlCerrar(o){
     } else if(tipo==='cortinas'){
       S('Datos del servicio', kv([['Cliente', esc(clienteDe(o, eq))], ['Ubicación', esc(o.ubicacion&&o.ubicacion!=='plantel'&&o.ubicacion!=='campo'?o.ubicacion:'')], ['Técnico(s)', esc(tecnicosDe(o))]]));
       S('Detalle del trabajo', txt('Trabajo a realizar', o.descripcion) + txt('Trabajo realizado', o.trabajoRealizado));
+      S('Repuestos utilizados', repuestosDe(o));   // (NX-COM-0012) cortinas también
       var ini = o.fechaInicio || (o.fecha && o.horaIni ? o.fecha+'T'+o.horaIni : ''), fin = o.fechaFin || (o.fechaFinFecha && o.horaFin ? o.fechaFinFecha+'T'+o.horaFin : '');
       S('Tiempos de la orden', tiempos([['Inicio del trabajo', ini], ['Fin del trabajo', fin, 'Trabajo']]));
       d.meta[2] = ['Lugar del servicio', (o.ubicacion==='plantel')?'En plantel':'Fuera del plantel'];
@@ -15228,6 +15232,7 @@ function _cliOrdenAlCerrar(o){
       var n = el('<div class="op-sec"><h2><i>'+(i+1)+'</i>'+s[0]+'</h2>'+s[1]+'</div>');
       meter(p, n);
       if(!cabe(p)){ n.remove(); p = nueva(hdr2('Continuación de la orden')); meter(p, n); }
+      if(window._ruPartir) p = window._ruPartir(n, p, cabe, nueva, meter, hdr2);   // (NX-COM-0012) lista larga: sigue en la hoja siguiente
     });
     var f = el('<div class="op-firma"><div><div class="z">'+(d.firma?'<img src="' + _img(d.firma) + '">':'')+'</div><div class="n">Recibido conforme</div></div></div>');
     meter(p, f);
@@ -21382,6 +21387,499 @@ async function _mantCompartirAviso(equipoId){
   window._apF = { escuchar: escuchar, estado: estado, pendienteRRHH: pendienteRRHH, textoPendiente: textoPendiente, resumen: resumen, botones: botones,
     reservarAP: reservarAP, abrir: abrir, documento: documento, compartir: compartir, docHTML: docHTML, guardar: guardar,
     listo: function(){ return idxOk && !sinPermiso; }, _idx: function(){ return idx; } };
+})();
+</script>
+<script>
+// ══ REPUESTOS UTILIZADOS EN LAS ÓRDENES (NX-COM-0012) (Miguel 04/12) ═══════════════════════════════════════════════════════════
+// Cápsula «🔩 Repuestos utilizados» (cerrada al abrir) en preventivos, correctivos, soldaduras/pintura y cortinas: renglones con
+// Cantidad (entero), Descripción y N.º de parte (opcional). Se guarda EN LA ORDEN (repuestosUsados [{cant,desc,parte}] · sinRepuestos)
+// con saveDB, igual que los demás campos: sirve sin señal. Decisiones de Miguel (04/12/2026):
+//  · Para cerrar la orden la lista es obligatoria (o marcar «No se utilizaron repuestos ni insumos"), SOLO en órdenes creadas desde
+//    el 04/12/2026 (fecha sacada del id). Las viejas se cierran como antes. Editar una orden ya cerrada no la pide.
+//  · Abierta: la llena quien trabaja la orden (Técnicos, Logística apoyo, Supervisión, Gerencia). Cerrada: solo Gerencia la corrige.
+//  · Cantidad en números enteros; los fluidos van en cuartos. «📋 Copiar de la solicitud SR-…» llena los renglones para corregirlos.
+//  · «📤 Compartir lista»: imagen con los datos del equipo y el nombre del cliente (como los avisos), al contacto que escoja.
+//  · PDF del cliente: «Repuestos utilizados» muestra ESTA lista (window._ruPDF). Las órdenes viejas sin lista siguen como antes
+//    (lo pedido en las solicitudes). Cortinas también la llevan. Una lista larga sigue en la hoja siguiente (window._ruPartir).
+(function(){
+  if(window._ru) return;
+  var DESDE = Date.UTC(2026, 11, 4, 6, 0, 0);   // 04/12/2026 00:00 hora de Honduras
+  var MAX = 80;
+  var RUTA = String(location.pathname || '');
+  var ES_GER = /Gerencia/i.test(RUTA), SOLO_PDF = /Comercial/i.test(RUTA);
+  var COL = { prev: 'preventivos', corr: 'correctivos', sold: 'soldaduras', cort: 'cortinas' };
+  var NOM = { prev: 'Mantenimiento preventivo', corr: 'Mantenimiento correctivo', sold: 'Soldadura / Pintura', cort: 'Cortinas / Niveladoras' };
+  var NEXO_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 160 64\"><g transform=\"translate(-14 -10) scale(0.84)\"><path d=\"M24 20 L54 48 H38 V76 Q38 80 34 80 H28 Q24 80 24 76 Z\" fill=\"#038dcc\"/><path d=\"M76 80 L46 52 H62 V24 Q62 20 66 20 H72 Q76 20 76 24 Z\" fill=\"#6cbc97\"/></g><text x=\"56\" y=\"47\" font-family=\"DM Sans,Segoe UI,Helvetica Neue,Arial,sans-serif\" font-size=\"40\" fill=\"#0f2a4a\" font-weight=\"800\" letter-spacing=\"1\">EXO</text></svg>";
+  var abiertas = {}, desbloq = {}, edit = {};
+  function nuevoBorr(){ return { lista: [], sin: false, origId: '' }; }
+  var form = { prev: nuevoBorr(), corr: nuevoBorr() };
+
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  function aviso(m, err){ try{ if(typeof toast === 'function') toast(m, err); }catch(e){} }
+  function arr(v){ if(Array.isArray(v)) return v; if(v && typeof v === 'object') return Object.keys(v).sort(function(a, b){ return a - b; }).map(function(k){ return v[k]; }); return []; }
+  function base(){ try{ return (typeof DB !== 'undefined' && DB) ? DB : null; }catch(e){ return null; } }
+  function buscar(tipo, id){
+    var d = base(); if(!d || !id || !COL[tipo]) return null;
+    var o = arr(d[COL[tipo]]).find(function(x){ return x && x.id === id; });
+    if(!o) o = arr(d.ordenesCerradas).find(function(x){ return x && x.id === id; });
+    return o || null;
+  }
+  function creada(id){ var n = parseInt(String(id || '').slice(0, 8), 36); return (n > 1.5e12 && n < 4e12) ? n : 0; }
+  function cerrada(o){ return !!o && (o.completado === true || o.cerrado === true || o.estado === 'Completado' || o.estado === 'Cerrado'); }
+  function limpiar(l){
+    return arr(l).filter(function(r){ return r && (String(r.desc || '').trim() || String(r.parte || '').trim() || r.cant); })
+      .map(function(r){ var n = Number(r.cant); return { cant: (n >= 1 && Math.floor(n) === n) ? n : '', desc: String(r.desc || '').trim(), parte: String(r.parte || '').trim() }; });
+  }
+  function problema(lst, sin){
+    if(sin && !lst.length) return '';
+    if(!lst.length) return 'vacia';
+    for(var i = 0; i < lst.length; i++){
+      if(!(lst[i].cant >= 1)) return 'el renglón ' + (i + 1) + ' no tiene la cantidad (número entero)';
+      if(!lst[i].desc) return 'el renglón ' + (i + 1) + ' no tiene la descripción';
+    }
+    return '';
+  }
+  function quien(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim() || (ES_GER ? 'Gerencia' : ''); }
+
+  // Estado de una cápsula. Clave «prev:ID», «corr:ID», «sold:ID», «cort:ID» o «form:prev» / «form:corr» (formulario de orden nueva)
+  function estado(clave){
+    var i = clave.indexOf(':'), t = clave.slice(0, i), id = clave.slice(i + 1);
+    if(t === 'form'){
+      var b = form[id]; if(!b) return null;
+      return { clave: clave, esForm: true, tipo: id, o: null, lista: limpiar(b.lista), sin: !!b.sin, puede: true, cerr: false, req: b.origId ? creada(b.origId) >= DESDE : true };
+    }
+    var o = buscar(t, id); if(!o) return null;
+    var cerr = cerrada(o);
+    return { clave: clave, tipo: t, o: o, lista: limpiar(o.repuestosUsados), sin: o.sinRepuestos === true, cerr: cerr,
+             puede: !SOLO_PDF && (!cerr || (ES_GER && !!desbloq[clave])), req: creada(o.id) >= DESDE };
+  }
+  function escribir(st, lista, sin){
+    lista = limpiar(lista); sin = !!sin && !lista.length;
+    if(st.esForm){ form[st.tipo].lista = lista; form[st.tipo].sin = sin; pintar(st.clave); return; }
+    var o = st.o;
+    o.repuestosUsados = lista.length ? lista : null;
+    o.sinRepuestos = sin;
+    if(st.cerr) o.ruCorregido = { ts: Date.now(), quien: quien() };
+    var d = base();
+    if(d) arr(d.ordenesCerradas).forEach(function(x){ if(x && x !== o && x.id === o.id){ x.repuestosUsados = o.repuestosUsados; x.sinRepuestos = o.sinRepuestos; if(o.ruCorregido) x.ruCorregido = o.ruCorregido; } });
+    try{ if(typeof saveDB === 'function') saveDB(); }catch(e){}
+    if(st.tipo === 'cort'){ try{ if(typeof _syncCortina === 'function') _syncCortina(o); }catch(e){} }
+    if(st.tipo === 'sold'){ try{ if(typeof _Sync !== 'undefined' && _Sync && window._fbDB && window._fbReady) _Sync.guardar(); }catch(e){} }
+    pintar(st.clave);
+  }
+  function solicitudesDe(oid){
+    var d = base(); if(!d || !oid) return [];
+    return arr(d.repuestos).filter(function(x){ return x && x.ordenId === oid && arr(x.items).length; })
+      .sort(function(a, b){ return String(a.correlativo || '').localeCompare(String(b.correlativo || ''), 'es', { numeric: true }); });
+  }
+
+  // ── la cápsula ──
+  function html(clave){
+    var st = estado(clave); if(!st) return '';
+    var abierta = !!abiertas[clave], n = st.lista.length, pr = problema(st.lista, st.sin), b;
+    if(st.sin && !n) b = ['ok', 'Sin repuestos'];
+    else if(n && pr) b = ['mal', 'Revisar'];
+    else if(n) b = ['ok', n + (n === 1 ? ' renglón' : ' renglones')];
+    else if(st.req && !st.cerr) b = ['mal', 'Falta llenar'];
+    else b = ['gris', st.cerr ? 'Sin lista' : 'Opcional'];
+    var h = '<div class="ru-cap" data-ru-k="' + esc(clave) + '" onclick="event.stopPropagation()" onchange="event.stopPropagation()" oninput="event.stopPropagation()">'
+      + '<button type="button" class="ru-cab" onclick="event.stopPropagation();_ru.ac(this,\'abrir\')">'
+      + '<span class="t">🔩 Repuestos utilizados</span><span class="ru-b ' + b[0] + '">' + esc(b[1]) + '</span><span class="ru-fl">' + (abierta ? '▴' : '▾') + '</span></button>';
+    if(!abierta) return h + '</div>';
+    h += '<div class="ru-cuerpo">';
+    if(st.puede) h += '<div class="ru-nota">Cantidad en números enteros. Los fluidos (aceite, refrigerante, etc.) van en <b>cuartos</b>.</div>';
+    var ed = edit[clave];
+    if(n){
+      h += '<div class="ru-lista">';
+      st.lista.forEach(function(r, i){
+        if(st.puede && ed === i){ h += editor(r, false); return; }
+        h += '<div class="ru-fila"><div class="ru-c">' + (r.cant === '' ? '?' : esc(r.cant)) + '</div><div class="ru-tx"><div class="d">' + (r.desc ? esc(r.desc) : '<span style="color:#b91c1c">Falta la descripción</span>') + '</div>'
+          + (r.parte ? '<div class="p">N.º de parte: ' + esc(r.parte) + '</div>' : '') + '</div>'
+          + (st.puede ? '<button type="button" class="ru-ic" title="Editar" onclick="event.stopPropagation();_ru.ac(this,\'editar\',' + i + ')">✏️</button><button type="button" class="ru-ic" title="Quitar" onclick="event.stopPropagation();_ru.ac(this,\'quitar\',' + i + ')">🗑</button>' : '')
+          + '</div>';
+      });
+      h += '</div>';
+    } else if(st.sin && !st.puede){
+      h += '<div class="ru-vacio" style="color:#15803d;font-weight:700">✔ No se utilizaron repuestos ni insumos</div>';
+    } else if(st.sin){
+    } else {
+      h += '<div class="ru-vacio">' + (st.puede ? 'Todavía no hay repuestos anotados.' : 'Esta orden no tiene lista de repuestos.') + '</div>';
+    }
+    if(st.puede){
+      if(ed === 'nuevo') h += editor({ cant: '', desc: '', parte: '' }, true);
+      else if(!st.sin && n < MAX) h += '<button type="button" class="ru-bt az" onclick="event.stopPropagation();_ru.ac(this,\'nuevo\')">＋ Agregar repuesto</button>';
+      if(!st.sin && !st.esForm) solicitudesDe(st.o.id).forEach(function(sr){
+        var k = arr(sr.items).length;
+        h += '<button type="button" class="ru-bt cl" onclick="event.stopPropagation();_ru.ac(this,\'copiar\',\'' + esc(String(sr.id || '').replace(/[\\']/g, '')) + '\')">📋 Copiar de la solicitud ' + esc(sr.correlativo || '') + ' (' + k + (k === 1 ? ' renglón' : ' renglones') + ')</button>';
+      });
+      if(!n) h += '<label class="ru-sin" onclick="event.stopPropagation()"><input type="checkbox"' + (st.sin ? ' checked' : '') + ' onchange="event.stopPropagation();_ru.ac(this,\'sin\')"> No se utilizaron repuestos ni insumos</label>';
+    } else if(st.cerr && ES_GER && !SOLO_PDF){
+      h += '<button type="button" class="ru-bt cl" onclick="event.stopPropagation();_ru.ac(this,\'corregir\')">✏️ Corregir la lista</button>';
+    } else if(st.cerr && !SOLO_PDF){
+      h += '<div class="ru-nota" style="margin:8px 0 0">Orden cerrada: solo Gerencia puede corregir la lista.</div>';
+    }
+    if(n && !st.esForm) h += '<button type="button" class="ru-bt vd" onclick="event.stopPropagation();_ru.ac(this,\'compartir\')">📤 Compartir lista</button>';
+    return h + '</div></div>';
+  }
+  function editor(r, nuevo){
+    return '<div class="ru-ed">'
+      + '<div><label>Cantidad *</label><input class="ru-in-cant" type="number" inputmode="numeric" min="1" step="1" placeholder="1" value="' + esc(r.cant) + '"></div>'
+      + '<div><label>Descripción *</label><input class="ru-in-desc" maxlength="300" placeholder="Ej.: Filtro de aceite" value="' + esc(r.desc) + '"></div>'
+      + '<div class="ancho"><label>N.º de parte (opcional)</label><input class="ru-in-parte" maxlength="80" placeholder="Opcional" value="' + esc(r.parte) + '"></div>'
+      + '<div class="ancho ru-dos"><button type="button" class="ru-bt vd" onclick="event.stopPropagation();_ru.ac(this,\'guardar\')">' + (nuevo ? '✔ Agregar' : '✔ Guardar') + '</button>'
+      + '<button type="button" class="ru-bt gr" onclick="event.stopPropagation();_ru.ac(this,\'cancelar\')">' + (nuevo ? 'Cerrar' : 'Cancelar') + '</button></div></div>';
+  }
+  function pintar(clave){
+    var hay = document.querySelectorAll('.ru-cap'), h = null;
+    for(var i = 0; i < hay.length; i++){
+      if(hay[i].getAttribute('data-ru-k') !== clave) continue;
+      if(h === null) h = html(clave);
+      var t = document.createElement('div'); t.innerHTML = h;
+      if(t.firstElementChild) hay[i].parentNode.replaceChild(t.firstElementChild, hay[i]);
+    }
+    if(edit[clave] !== undefined){
+      var el = document.querySelector('.ru-cap[data-ru-k="' + clave + '"] .ru-in-cant');
+      if(el){ try{ el.focus({ preventScroll: true }); }catch(e){ try{ el.focus(); }catch(_){} } }
+    }
+  }
+  function ac(btn, que, arg){
+    var raiz = btn && btn.closest ? btn.closest('.ru-cap') : null; if(!raiz) return;
+    var clave = raiz.getAttribute('data-ru-k'), st = estado(clave); if(!st) return;
+    if(que === 'abrir'){ abiertas[clave] = !abiertas[clave]; if(!abiertas[clave]) delete edit[clave]; pintar(clave); return; }
+    if(que === 'compartir') return compartir(st);
+    if(que === 'corregir'){
+      var abrir = function(){ desbloq[clave] = true; abiertas[clave] = true; pintar(clave); };
+      if(typeof solicitarPINAccion === 'function') solicitarPINAccion(abrir, '✏️ Corregir repuestos utilizados', 'Orden ' + (st.o.correlativo || '') + ' (ya cerrada)');
+      else if(confirm('¿Corregir la lista de repuestos de una orden cerrada?')) abrir();
+      return;
+    }
+    if(!st.puede) return;
+    if(que === 'nuevo'){ edit[clave] = 'nuevo'; pintar(clave); return; }
+    if(que === 'editar'){ edit[clave] = arg; pintar(clave); return; }
+    if(que === 'cancelar'){ delete edit[clave]; pintar(clave); return; }
+    if(que === 'sin'){ escribir(st, [], !!btn.checked); return; }
+    if(que === 'quitar'){
+      var r = st.lista[arg]; if(!r) return;
+      if(!confirm('¿Quitar de la lista?\n\n' + (r.cant || '?') + ' × ' + (r.desc || '(sin descripción)'))) return;
+      var l = st.lista.slice(); l.splice(arg, 1); delete edit[clave]; escribir(st, l, false); return;
+    }
+    if(que === 'guardar'){
+      var c = raiz.querySelector('.ru-in-cant'), d = raiz.querySelector('.ru-in-desc'), p = raiz.querySelector('.ru-in-parte');
+      var cs = String(c.value || '').trim(), n = Number(cs), ds = String(d.value || '').trim(), ps = String(p.value || '').trim();
+      if((c.validity && c.validity.badInput) || !cs || !(n >= 1) || Math.floor(n) !== n){ alert('La cantidad va en números enteros (1, 2, 3…).\nLos fluidos van en cuartos.'); try{ c.focus(); }catch(e){} return; }
+      if(!ds){ alert('Escribe la descripción del repuesto o insumo.'); try{ d.focus(); }catch(e){} return; }
+      var fila = { cant: n, desc: ds.slice(0, 300), parte: ps.slice(0, 80) }, l2 = st.lista.slice();
+      if(edit[clave] === 'nuevo'){ if(l2.length >= MAX){ alert('Máximo ' + MAX + ' renglones por orden.'); return; } l2.push(fila); }
+      else if(typeof edit[clave] === 'number' && l2[edit[clave]]){ l2[edit[clave]] = fila; delete edit[clave]; }
+      else return;
+      escribir(st, l2, false);
+      return;
+    }
+    if(que === 'copiar'){
+      var sr = solicitudesDe(st.o && st.o.id).find(function(x){ return String(x.id || '').replace(/[\\']/g, '') === arg; }); if(!sr) return;
+      var items = limpiar(arr(sr.items).map(function(it){ return { cant: parseInt(it.cant, 10), desc: it.desc, parte: it.parte }; }));
+      if(!items.length) return;
+      if(st.lista.length + items.length > MAX){ alert('No caben: máximo ' + MAX + ' renglones por orden.'); return; }
+      if(!confirm('¿Copiar los ' + items.length + ' renglones de la solicitud ' + (sr.correlativo || '') + '?\n\nDespués corrige la lista para que quede SOLO lo que de verdad se usó.')) return;
+      delete edit[clave];
+      escribir(st, st.lista.concat(items), false);
+      aviso('Renglones copiados: corrige lo que de verdad se usó');
+    }
+  }
+
+  // ── validación al cerrar ──
+  function falta(clave){
+    var st = estado(clave); if(!st || !st.req) return '';
+    var pr = problema(st.lista, st.sin); if(!pr) return '';
+    return pr === 'vacia' ? 'anota los repuestos e insumos que se usaron, o marca «No se utilizaron repuestos ni insumos».' : pr + '.';
+  }
+  function exigir(clave){
+    var f = falta(clave); if(!f) return true;
+    alert('No se puede cerrar la orden.\nFalta:\n\n• 🔩 Repuestos utilizados: ' + f);
+    abiertas[clave] = true; pintar(clave);
+    var el = document.querySelector('.ru-cap[data-ru-k="' + clave + '"]');
+    if(el && el.scrollIntoView){ try{ el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }catch(e){ el.scrollIntoView(); } }
+    return false;
+  }
+  function envolver(nom, antes){
+    var f = window[nom]; if(typeof f !== 'function' || f._ru) return;
+    var g = function(){ if(antes.apply(this, arguments) === false) return; return f.apply(this, arguments); };
+    g._ru = 1; window[nom] = g;
+  }
+  function envolverDespues(nom, despues){
+    var f = window[nom]; if(typeof f !== 'function' || f._ru) return;
+    var g = function(){ var pre = null; try{ pre = despues.antes ? despues.antes.apply(this, arguments) : null; }catch(e){} var r = f.apply(this, arguments); try{ despues.luego.call(this, arguments, pre); }catch(e){} return r; };
+    g._ru = 1; window[nom] = g;
+  }
+  // El formulario de orden nueva (o de edición en Gerencia/Supervisión): su lista viaja a la orden al guardarla
+  function alGuardarForm(t, entry){
+    var b = form[t]; if(!b || !entry) return;
+    var l = limpiar(b.lista);
+    entry.repuestosUsados = l.length ? l : null;
+    entry.sinRepuestos = !l.length && !!b.sin;
+  }
+  function estilo(){
+    if(document.getElementById('ru-estilo')) return;
+    var s = document.createElement('style'); s.id = 'ru-estilo';
+    s.textContent = '.ru-cap{margin:12px 0;border:1px solid var(--border,#d9dee7);border-radius:12px;background:var(--surface,#fff);overflow:hidden;text-align:left}'
+      + '.ru-cab{display:flex;align-items:center;gap:8px;width:100%;padding:11px 12px;background:var(--surface2,#f4f6fa);border:0;cursor:pointer;font:inherit;color:var(--text,#1d2433);text-align:left}'
+      + '.ru-cab .t{flex:1;font-weight:800;font-size:14px}.ru-fl{font-size:13px;color:var(--text3,#8a94a6)}'
+      + '.ru-b{font-size:11px;font-weight:800;padding:3px 9px;border-radius:999px;white-space:nowrap}'
+      + '.ru-b.ok{background:#e7f6ec;color:#15803d;border:1px solid #bfe5cb}.ru-b.mal{background:#fdeaea;color:#b91c1c;border:1px solid #f3b9b9}.ru-b.gris{background:#eef1f5;color:#667085;border:1px solid #dde2ea}'
+      + '.ru-cuerpo{padding:10px 12px 12px}.ru-nota{font-size:11.5px;color:var(--text3,#8a94a6);margin-bottom:6px;line-height:1.4}'
+      + '.ru-fila{display:flex;align-items:flex-start;gap:10px;padding:9px 0;border-top:1px solid var(--border,#e5e9f0)}.ru-fila:first-child{border-top:0}'
+      + '.ru-c{min-width:36px;text-align:center;font-weight:800;font-size:14px;background:#eaf1fb;color:#1f3864;border-radius:8px;padding:5px 4px;flex-shrink:0}'
+      + '.ru-tx{flex:1;min-width:0;font-size:13.5px;overflow-wrap:anywhere;word-break:break-word}.ru-tx .d{font-weight:700;color:var(--text,#1d2433)}.ru-tx .p{font-size:12px;color:var(--text3,#8a94a6);margin-top:2px}'
+      + '.ru-ic{border:0;background:transparent;font-size:16px;padding:4px 5px;cursor:pointer;flex-shrink:0}'
+      + '.ru-ed{display:grid;grid-template-columns:72px 1fr;gap:8px;padding:10px;background:var(--surface2,#f4f6fa);border-radius:10px;margin:8px 0}'
+      + '.ru-ed label{font-size:11px;font-weight:700;color:var(--text3,#8a94a6);display:block;margin-bottom:3px}'
+      + '.ru-ed input{width:100%;box-sizing:border-box;padding:9px;border:1px solid var(--border2,#cfd6e0);border-radius:8px;font-size:15px;background:var(--surface,#fff);color:var(--text,#1d2433)}'
+      + '.ru-ed .ancho{grid-column:1/-1}.ru-dos{display:flex;gap:8px}.ru-dos .ru-bt{margin-top:0}'
+      + '.ru-bt{display:block;width:100%;padding:11px;border-radius:9px;font-weight:800;font-size:14px;cursor:pointer;border:0;margin-top:8px;font-family:inherit}'
+      + '.ru-bt.az{background:#1f3864;color:#fff}.ru-bt.vd{background:#2d6a2d;color:#fff}.ru-bt.cl{background:#eaf2fb;color:#1a4a8a;border:1px solid #c9dcf2}.ru-bt.gr{background:#e9edf2;color:#4b5563}'
+      + '.ru-cap .ru-sin{display:flex!important;align-items:center;gap:10px;margin:10px 0 0!important;padding:10px!important;border:1px dashed var(--border2,#cfd6e0);border-radius:10px;font-size:13.5px!important;font-weight:600!important;cursor:pointer;color:var(--text,#1d2433)!important;text-transform:none!important;letter-spacing:normal!important}'
+      + '.ru-cap .ru-sin input[type=checkbox]{-webkit-appearance:checkbox!important;appearance:auto!important;width:20px!important;height:20px!important;min-width:20px;padding:0!important;margin:0!important;border:0!important;box-shadow:none!important;flex-shrink:0;accent-color:#2d6a2d}'
+      + '.ru-cap .ru-ed label{text-transform:none!important;letter-spacing:normal!important;font-size:11.5px!important;margin:0 0 3px!important}.ru-vacio{font-size:13px;color:var(--text3,#8a94a6);padding:4px 0 2px}';
+    (document.head || document.documentElement).appendChild(s);
+  }
+
+  // ── dónde va la cápsula ──
+  function colocar(cuerpo, nodo){
+    var ref = null, cv = cuerpo.querySelector('canvas.firma-canvas');
+    if(cv){ ref = cv; var ant = cv.previousElementSibling; if(ant && /✍️/.test(ant.textContent || '')) ref = ant; }
+    if(!ref){ var b = cuerpo.querySelector('.btn-finalizar'); if(b) ref = b; }
+    if(ref && ref.parentNode) ref.parentNode.insertBefore(nodo, ref); else cuerpo.appendChild(nodo);
+  }
+  function crear(h){ var t = document.createElement('div'); t.innerHTML = h; return t.firstElementChild; }
+  function mostrar(st){ return !!st && !(st.cerr && !st.lista.length && !st.sin && !ES_GER); }
+  function sembrar(){
+    if(SOLO_PDF) return;
+    var cs = document.querySelectorAll('[id^="cb-"]'), d = base(), mp = null;
+    if(!d) return;
+    for(var i = 0; i < cs.length; i++){
+      var el = cs[i]; if(el.querySelector('.ru-cap')) continue;
+      var id = el.id, t = '', oid = '';
+      if(id.indexOf('cb-sp-') === 0){ t = 'sold'; oid = id.slice(6); }
+      else if(id.indexOf('cb-cort-') === 0){ t = 'cort'; oid = id.slice(8); }
+      else { oid = id.slice(3);
+        if(!mp){ mp = {}; arr(d.preventivos).forEach(function(x){ if(x && x.id) mp[x.id] = 'prev'; }); arr(d.correctivos).forEach(function(x){ if(x && x.id) mp[x.id] = 'corr'; }); }
+        t = mp[oid] || ''; }
+      if(!t) continue;
+      var st = estado(t + ':' + oid); if(!mostrar(st)) continue;
+      var n = crear(html(t + ':' + oid)); if(n) colocar(el, n);
+    }
+    ['prev', 'corr'].forEach(function(t){
+      var f = document.getElementById('form-' + t); if(!f || f.querySelector('.ru-cap')) return;
+      var b = f.querySelector('.btn-finalizar'); if(!b) return;
+      var ref = b.parentNode && b.parentNode !== f && b.parentNode.parentNode ? b.parentNode : b;
+      var n = crear(html('form:' + t)); if(n && ref.parentNode) ref.parentNode.insertBefore(n, ref);
+    });
+  }
+  function meterEnHTML(h, t, x){
+    if(SOLO_PDF || typeof h !== 'string' || !x || !x.id) return h;
+    var st = estado(t + ':' + x.id); if(!mostrar(st)) return h;
+    var cap = html(t + ':' + x.id), k = -1;
+    var a = h.indexOf('<div style="display:flex;flex-direction:column;gap:6px">'); if(a >= 0) k = a;
+    var v = h.indexOf('abrirViaticos('); if(v >= 0){ var bt = h.lastIndexOf('<button', v); if(bt >= 0 && (k < 0 || bt < k)) k = bt; }
+    if(k < 0){ var c = h.lastIndexOf('</div>'); if(c >= 0) k = c; }
+    return k < 0 ? h + cap : h.slice(0, k) + cap + h.slice(k);
+  }
+
+  // ── imagen para compartir (se dibuja en el teléfono: sirve sin señal) ──
+  var _logo = null;
+  function logoNexo(){
+    if(_logo) return _logo;
+    _logo = new Promise(function(ok){
+      var hecho = false, fin = function(v){ if(hecho) return; hecho = true; if(!v) _logo = null; ok(v); };
+      var im = new Image(); im.onload = function(){ fin(im); }; im.onerror = function(){ fin(null); };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(NEXO_SVG);
+      setTimeout(function(){ fin(null); }, 4000);
+    });
+    return _logo;
+  }
+  function equipoDe(o){ var d = base(); return (d && o.equipoId) ? (arr(d.equipos).find(function(e){ return e && e.id === o.equipoId; }) || null) : null; }
+  function clienteDe(o, e){ return String(o.clienteOrden || o.clienteNombre || o.cliente || (e && (e.clienteNombre || e.cliente)) || '').trim(); }
+  function filasEquipo(o, e){
+    var cod = e && !e.esEquipoCliente ? (e.codigo || '') : '';
+    var marca = o.clienteMarca || (e && e.marca) || o.marca || '', modelo = o.clienteModelo || (e && (e.modelo || e.desc)) || o.modelo || '', serie = o.clienteSerie || (e && e.serie) || o.serie || '';
+    if(!cod && !marca && !modelo && !serie) return [['Equipo', o.equipoTxt || '—']];
+    var r = []; if(cod) r.push(['Código', cod]);
+    r.push(['Marca', marca || '—'], ['Modelo', modelo || '—'], ['Serie', serie || '—']);
+    return r;
+  }
+  function fechaHoy(){ var d = new Date(); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+  async function dibujar(info){
+    var W = 420, P = 20, F = '"DM Sans", Arial, sans-serif', S = 2;
+    var logo = await logoNexo();
+    var cv = document.createElement('canvas'), cx = cv.getContext('2d'), ops = [], y = 0;
+    function fuente(px, peso){ cx.font = (peso || 400) + ' ' + px + 'px ' + F; return cx.font; }
+    function partir(txt, ancho){
+      var out = [];
+      String(txt == null ? '' : txt).split(/\n/).forEach(function(par){
+        var lin = '';
+        par.split(/\s+/).filter(Boolean).forEach(function(w){
+          while(cx.measureText(w).width > ancho && w.length > 1){ var k = w.length; while(k > 1 && cx.measureText(w.slice(0, k)).width > ancho) k--; if(lin){ out.push(lin); lin = ''; } out.push(w.slice(0, k)); w = w.slice(k); }
+          var pr = lin ? lin + ' ' + w : w;
+          if(lin && cx.measureText(pr).width > ancho){ out.push(lin); lin = w; } else lin = pr;
+        });
+        if(lin) out.push(lin);
+      });
+      return out.length ? out : ['—'];
+    }
+    function texto(lineas, x, y0, alto, px, peso, color, alinear){ var f = fuente(px, peso); lineas.forEach(function(l, i){ ops.push({ k: 't', f: f, c: color, x: x, y: y0 + i * alto, s: l, a: alinear || 'left' }); }); }
+    // encabezado
+    var anchoTit = W - 2 * P - 112 - 14;
+    fuente(20, 800); var lt = partir(info.titulo, anchoTit);
+    fuente(13, 600); var ls = partir(info.sub, anchoTit);
+    var altoTxt = lt.length * 25 + 4 + ls.length * 18, hc = Math.max(altoTxt, 54) + 36;
+    ops.push({ k: 'grad', x: 0, y: 0, w: W, h: hc });
+    var ty = (hc - altoTxt) / 2;
+    texto(lt, P, ty + 20, 25, 20, 800, '#ffffff'); texto(ls, P, ty + lt.length * 25 + 4 + 13, 18, 13, 600, '#a9c8de');
+    ops.push({ k: 'rr', x: W - P - 112, y: (hc - 54) / 2, w: 112, h: 54, r: 12, c: '#ffffff' });
+    if(logo) ops.push({ k: 'img', im: logo, x: W - P - 106, y: (hc - 54) / 2 + 7, w: 100, h: 40 });
+    y = hc + 16;
+    // cliente
+    texto(['CLIENTE'], P, y + 10, 14, 11, 700, '#667085'); y += 18;
+    fuente(17, 800); var lc = partir(info.cliente || '—', W - 2 * P); texto(lc, P, y + 15, 22, 17, 800, '#1f3864'); y += lc.length * 22 + 6;
+    // bloque con filas etiqueta / valor
+    function bloque(titulo, filas){
+      y += 12; var y0 = y, x0 = P, w = W - 2 * P, sub = [];
+      ops.push({ k: 'caja', x: x0, y: y0, w: w, h: 0, ref: sub });
+      ops.push({ k: 'bar', x: x0, y: y0, w: w, h: 31 }); texto([titulo], x0 + 14, y0 + 20, 16, 13, 700, '#ffffff'); y = y0 + 31;
+      filas.forEach(function(f, i){
+        fuente(13, 400); var we = cx.measureText(f[0]).width;
+        fuente(13.5, 700); var lv = partir(f[1], w - 28 - we - 14);
+        var hf = Math.max(1, lv.length) * 18 + 18;
+        if(i) ops.push({ k: 'lin', x: x0, y: y, w: w, c: '#edf1f6' });
+        texto([f[0]], x0 + 14, y + 22, 18, 13, 400, '#667085');
+        texto(lv, x0 + w - 14, y + 22, 18, 13.5, 700, '#1d2433', 'right');
+        y += hf;
+      });
+      sub.push(y - y0); ops.push({ k: 'fin', x: x0, y: y0, w: w, ref: sub });
+    }
+    bloque('Equipo', info.equipo);
+    // tabla de repuestos
+    y += 12; var x0 = P, w = W - 2 * P, y0 = y, sub = [], cC = 50, cP = 112, cD = w - cC - cP;
+    ops.push({ k: 'caja', x: x0, y: y0, w: w, h: 0, ref: sub });
+    ops.push({ k: 'bar', x: x0, y: y0, w: w, h: 31 }); texto(['Repuestos utilizados (' + info.filas.length + ')'], x0 + 14, y0 + 20, 16, 13, 700, '#ffffff'); y = y0 + 31;
+    ops.push({ k: 'rect', x: x0, y: y, w: w, h: 26, c: '#eef2f8' });
+    texto(['Cant.'], x0 + cC / 2, y + 17, 14, 11.5, 700, '#1f3864', 'center'); texto(['Descripción'], x0 + cC + 8, y + 17, 14, 11.5, 700, '#1f3864'); texto(['N.º de parte'], x0 + cC + cD + 8, y + 17, 14, 11.5, 700, '#1f3864');
+    y += 26;
+    info.filas.forEach(function(r, i){
+      fuente(13, 600); var ld = partir(r.desc, cD - 16);
+      fuente(12, 400); var lp = r.parte ? partir(r.parte, cP - 16) : ['—'];
+      var hf = Math.max(ld.length, lp.length) * 17 + 16;
+      if(i % 2) ops.push({ k: 'rect', x: x0, y: y, w: w, h: hf, c: '#f8fafc' });
+      ops.push({ k: 'lin', x: x0, y: y, w: w, c: '#e6ebf2' });
+      texto([String(r.cant)], x0 + cC / 2, y + 21, 17, 14, 800, '#1f3864', 'center');
+      texto(ld, x0 + cC + 8, y + 21, 17, 13, 600, '#1d2433');
+      texto(lp, x0 + cC + cD + 8, y + 21, 17, 12, 400, r.parte ? '#344054' : '#98a2b3');
+      y += hf;
+    });
+    sub.push(y - y0); ops.push({ k: 'fin', x: x0, y: y0, w: w, ref: sub });
+    y += 16; texto(['Generado por NEXO · ' + fechaHoy()], W / 2, y + 10, 14, 11, 400, '#98a2b3', 'center'); y += 22;
+    // dibujar
+    var H = Math.ceil(y);
+    cv.width = W * S; cv.height = H * S; cx = cv.getContext('2d'); cx.scale(S, S);
+    cx.fillStyle = '#f4f7fb'; cx.fillRect(0, 0, W, H);
+    function rr(x, y1, w1, h1, r){ cx.beginPath(); cx.moveTo(x + r, y1); cx.arcTo(x + w1, y1, x + w1, y1 + h1, r); cx.arcTo(x + w1, y1 + h1, x, y1 + h1, r); cx.arcTo(x, y1 + h1, x, y1, r); cx.arcTo(x, y1, x + w1, y1, r); cx.closePath(); }
+    ops.forEach(function(o){
+      if(o.k === 'grad'){ var g = cx.createLinearGradient(0, 0, o.w, o.h); g.addColorStop(0, '#132f4f'); g.addColorStop(1, '#1f3864'); cx.fillStyle = g; cx.fillRect(o.x, o.y, o.w, o.h); }
+      else if(o.k === 'rr'){ cx.fillStyle = o.c; rr(o.x, o.y, o.w, o.h, o.r); cx.fill(); }
+      else if(o.k === 'img'){ try{ cx.drawImage(o.im, o.x, o.y, o.w, o.h); }catch(e){} }
+      else if(o.k === 'caja'){ cx.save(); cx.fillStyle = '#ffffff'; rr(o.x, o.y, o.w, o.ref[0] || 0, 12); cx.fill(); cx.clip(); }
+      else if(o.k === 'fin'){ cx.restore(); cx.strokeStyle = '#d5deea'; cx.lineWidth = 1; rr(o.x + 0.5, o.y + 0.5, o.w - 1, (o.ref[0] || 0) - 1, 12); cx.stroke(); }
+      else if(o.k === 'bar'){ cx.fillStyle = '#1f3864'; cx.fillRect(o.x, o.y, o.w, o.h); }
+      else if(o.k === 'rect'){ cx.fillStyle = o.c; cx.fillRect(o.x, o.y, o.w, o.h); }
+      else if(o.k === 'lin'){ cx.fillStyle = o.c; cx.fillRect(o.x, o.y, o.w, 1); }
+      else if(o.k === 't'){ cx.font = o.f; cx.fillStyle = o.c; cx.textAlign = o.a; cx.textBaseline = 'alphabetic'; cx.fillText(o.s, o.x, o.y); }
+    });
+    return cv;
+  }
+  function descargar(blob, nombre){
+    try{ var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nombre + '.png'; document.body.appendChild(a); a.click();
+      setTimeout(function(){ try{ URL.revokeObjectURL(a.href); a.remove(); }catch(e){} }, 5000);
+      aviso('Imagen guardada en Descargas (' + nombre + '.png): mándala por WhatsApp desde ahí'); }catch(e){ aviso('No se pudo guardar la imagen', true); }
+  }
+  async function compartir(st){
+    var o = st.o, lst = st.lista; if(!o || !lst.length){ aviso('La lista está vacía', true); return; }
+    try{
+      aviso('Generando imagen…');
+      var e = equipoDe(o);
+      var cv = await dibujar({ titulo: 'Repuestos utilizados', sub: 'Orden ' + (o.correlativo || '—') + ' · ' + NOM[st.tipo], cliente: clienteDe(o, e), equipo: filasEquipo(o, e), filas: lst });
+      var nombre = 'Repuestos_' + String(o.correlativo || 'orden').replace(/[^\w\-]+/g, '_');
+      cv.toBlob(function(blob){
+        if(!blob){ aviso('No se pudo generar la imagen', true); return; }
+        var file = null; try{ file = new File([blob], nombre + '.png', { type: 'image/png' }); }catch(x){}
+        if(file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })){
+          navigator.share({ files: [file], title: 'Repuestos utilizados ' + (o.correlativo || '') }).catch(function(err){ if(err && err.name === 'AbortError') return; descargar(blob, nombre); });
+        } else descargar(blob, nombre);
+      }, 'image/png');
+    }catch(err){ aviso('Error al generar la imagen: ' + (err && err.message || err), true); }
+  }
+
+  // ── PDF del cliente ──
+  window._ruPDF = function(o){
+    if(!o) return null;
+    var l = limpiar(o.repuestosUsados);
+    if(!l.length) return o.sinRepuestos === true ? '<div style="font-size:12.5px;color:#334155;padding:2px 0">No se utilizaron repuestos ni insumos.</div>' : null;
+    var h = '<table class="op-tt" data-ru-partir="1"><tr><th style="width:52px;text-align:center">Cant.</th><th>Descripción</th><th style="width:150px">N.º de parte</th></tr>';
+    l.forEach(function(r){ h += '<tr><td class="op-mono" style="text-align:center">' + esc(r.cant) + '</td><td style="overflow-wrap:anywhere;word-break:break-word">' + esc(r.desc) + '</td><td class="op-mono" style="overflow-wrap:anywhere;word-break:break-word">' + (r.parte ? esc(r.parte) : '—') + '</td></tr>'; });
+    return h + '</table>';
+  };
+  // Una sección con tabla larga que no cabe ni en una hoja nueva: sus renglones siguen en las hojas siguientes
+  window._ruPartir = function(n, p, cabe, nueva, meter, hdr2){
+    try{
+      var tb = n.querySelector('table[data-ru-partir]'); if(!tb || cabe(p)) return p;
+      var trs = Array.prototype.slice.call(tb.querySelectorAll('tr')); if(trs.length < 3) return p;
+      var cab = trs[0], resto = [];
+      for(var i = trs.length - 1; i > 1 && !cabe(p); i--){ resto.unshift(trs[i]); trs[i].parentNode.removeChild(trs[i]); }
+      var h2 = n.querySelector('h2');
+      while(resto.length){
+        var sec = document.createElement('div'); sec.className = 'op-sec';
+        if(h2){ var hh = h2.cloneNode(true); hh.appendChild(document.createTextNode(' (continuación)')); sec.appendChild(hh); }
+        var t2 = tb.cloneNode(false), cu = document.createElement('tbody'); t2.appendChild(cu); cu.appendChild(cab.cloneNode(true)); sec.appendChild(t2);
+        p = nueva(hdr2('Continuación de la orden')); meter(p, sec);
+        var puestos = 0;
+        while(resto.length){ var tr = resto.shift(); cu.appendChild(tr); puestos++; if(!cabe(p)){ if(puestos > 1){ cu.removeChild(tr); resto.unshift(tr); } break; } }
+      }
+      return p;
+    }catch(e){ return p; }
+  };
+
+  window._ru = { ac: ac, html: html, estado: estado, exigir: exigir, falta: falta, alGuardarForm: alGuardarForm, _dibujar: dibujar, _form: form, DESDE: DESDE };
+  if(SOLO_PDF) return;
+  estilo();
+  // cierres: primero la lista
+  envolver('completarPreventivo', function(id){ return exigir('prev:' + id); });
+  envolver('cerrarCorrectivo', function(id){ return exigir('corr:' + id); });
+  envolver('finalizarSoldadura', function(id){ return exigir('sold:' + id); });
+  envolver('finalizarCortina', function(id){ return exigir('cort:' + id); });
+  envolver('finalizarOrdenPreventivo', function(){ return exigir('form:prev'); });
+  envolver('finalizarOrdenCorrectivo', function(){ return exigir('form:corr'); });
+  envolver('guardarPreventivo', function(fin){ if(fin === true) return exigir('form:prev'); });
+  envolver('guardarCorrectivo', function(fin){ if(fin === true) return exigir('form:corr'); });
+  envolver('actualizarCortina', function(id, campo, valor){ if(campo === 'estado' && valor === 'Completado' && !exigir('cort:' + id)){ try{ renderCortinas(); }catch(e){} return false; } });
+  envolver('actualizarCampoOrden', function(tipo, id, campo, valor){ if(campo === 'estado' && valor === 'Completado' && !exigir((tipo === 'prev' ? 'prev' : 'corr') + ':' + id)){ try{ if(tipo === 'prev') renderPreventivos(); else renderCorrectivos(); }catch(e){} return false; } });
+  // formulario: se limpia al abrirlo; al editar una orden trae su lista
+  envolverDespues('toggleForm', { luego: function(a){ var t = a[0] === 'form-prev' ? 'prev' : (a[0] === 'form-corr' ? 'corr' : ''); if(t){ form[t] = nuevoBorr(); delete edit['form:' + t]; pintar('form:' + t); } } });
+  envolverDespues('editarOrden', {
+    antes: function(tipo, id){ var o = buscar(tipo === 'prev' ? 'prev' : 'corr', id); return o ? { l: limpiar(o.repuestosUsados), s: o.sinRepuestos === true } : null; },
+    luego: function(a, pre){ var t = a[0] === 'prev' ? 'prev' : 'corr', ed = window._editandoOrden;
+      if(pre && ed && ed.orig && ed.orig.id === a[1]){ form[t] = { lista: pre.l, sin: pre.s, origId: a[1] }; pintar('form:' + t); } }
+  });
+  // detalle de la orden en Gerencia / Supervisión (tablero e historial)
+  [['_buildDetallePC', function(a){ return a[8] === 'P' ? 'prev' : 'corr'; }], ['_buildDetalleSP', function(){ return 'sold'; }],
+   ['_buildCardCT', function(){ return 'cort'; }], ['_buildCardCTSup', function(){ return 'cort'; }]].forEach(function(d){
+    var f = window[d[0]]; if(typeof f !== 'function' || f._ru) return;
+    var g = function(x){ var h = f.apply(this, arguments); try{ h = meterEnHTML(h, d[1](arguments), x); }catch(e){} return h; };
+    g._ru = 1; window[d[0]] = g;
+  });
+  // tarjetas (Técnicos, Logística apoyo, Gerencia): se pone sola cuando aparece la tarjeta
+  var pend = 0;
+  function programar(){ if(pend) return; pend = setTimeout(function(){ pend = 0; try{ sembrar(); }catch(e){} }, 80); }
+  try{ new MutationObserver(function(ms){ for(var i = 0; i < ms.length; i++){ if(ms[i].addedNodes && ms[i].addedNodes.length){ programar(); return; } } }).observe(document.documentElement, { childList: true, subtree: true }); }catch(e){}
+  programar();
 })();
 </script>
 </body>
