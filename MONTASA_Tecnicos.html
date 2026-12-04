@@ -352,7 +352,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='b66a2f5315d4';
+  var APP_VERSION='00b4e92cc28d';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -4257,6 +4257,59 @@ function toggleCard(id){
 }
 
 
+// ══ (2026-12-04, Miguel) EQUIPO DE CLIENTE: lo que se corrige en la orden se corrige en SU ficha ══
+// Antes, al corregir en la orden la marca, el modelo o la serie se creaba una ficha NUEVA en cada corrección y la orden
+// seguía ligada a la vieja; el reporte (que sale de la ficha) mostraba lo viejo. Ahora, si la orden ya tiene ficha de
+// equipo de cliente, se corrige ESA ficha (solo el dato que se corrigió) y el historial de la orden. Si la serie corregida
+// ya es de otra ficha de cliente, la orden se liga a esa. Código y descripción que puso la app se rehacen; uno puesto a
+// mano (E-11…) no se toca. Una ficha de «Equipos de MONHACO» no se toca (es copia de la flota de MONHACO).
+// Devuelve false si la orden no tiene ficha de cliente: entonces sigue como antes.
+function _nxCorregirFichaCliente(orden, campo){
+  try{
+    var T = function(v){ return String(v == null ? '' : v).replace(/\s+/g, ' ').trim(); };
+    var U = function(v){ return T(v).toUpperCase(); };
+    var eqs = (typeof DB !== 'undefined' && DB && DB.equipos) || [];
+    var f = (orden && orden.equipoId && orden.equipoId !== '__cliente__') ? eqs.find(function(e){ return e && e.id === orden.equipoId; }) : null;
+    if(!f || !f.esEquipoCliente) return false;
+    if(f.equipoMH) return true;
+    var v = { mar: T(f.marca), mod: T(f.modelo || ''), ser: T(f.serie), nom: T(f.clienteNombre || f.cliente) };
+    var nuevo = T(orden[campo]); if(!nuevo) return true;   // un dato borrado en la orden no borra la ficha
+    var c = {};
+    if(campo === 'clienteSerie' && U(nuevo) !== U(v.ser)){
+      var otra = eqs.find(function(e){ return e && e !== f && e.esEquipoCliente && !e.equipoMH && U(e.serie) === U(nuevo); });
+      if(otra){ orden.equipoId = otra.id; _nxHistFicha(orden, otra); return true; }
+      c.serie = nuevo;
+    }
+    if(campo === 'clienteMarca' && nuevo !== v.mar) c.marca = nuevo;
+    if(campo === 'clienteModelo' && nuevo !== T(f.modelo)) c.modelo = nuevo;
+    if(campo === 'clienteNombre' && nuevo !== v.nom){
+      c.clienteNombre = nuevo;
+      if(!T(f.cliente) || U(f.cliente) === U(v.nom)) c.cliente = nuevo;
+      if(T(f.ubicacion) && U(f.ubicacion) === U(v.nom)) c.ubicacion = nuevo;
+    }
+    if(!Object.keys(c).length) return true;
+    var n = { mar: c.marca || v.mar, mod: c.modelo || v.mod, ser: c.serie || v.ser, nom: c.clienteNombre || v.nom };
+    var cod = U(f.codigo); if(!cod || cod === U(v.ser) || cod === U(v.mar + ' ' + v.mod) || cod === U(v.mar + '-' + v.mod.slice(0, 8))) {
+      var nc = n.ser || (n.mar + ' ' + n.mod); if(T(f.codigo) !== nc) c.codigo = nc; }
+    var de = U(f.desc), mm = v.mar + ' ' + v.mod;
+    if(de === U(mm + (v.nom ? ' — ' + v.nom : ''))){ var nd = n.mar + ' ' + n.mod + (n.nom ? ' — ' + n.nom : ''); if(T(f.desc) !== nd) c.desc = nd; }
+    else if(de === U(mm)){ if(T(f.desc) !== n.mar + ' ' + n.mod) c.desc = n.mar + ' ' + n.mod; }
+    Object.keys(c).forEach(function(k){ f[k] = c[k]; });
+    var i = DB.equipos.indexOf(f); if(i >= 0 && window._fbDB && window._fbReady) _fbRefPorId('montasa/equipos/' + i).update(c);
+    _nxHistFicha(orden, f);
+    return true;
+  }catch(e){ try{ console.warn('No se pudo corregir la ficha del equipo de cliente', e); }catch(_){} return false; }
+}
+// El historial de la orden ya cerrada (ordenesCerradas) guarda el equipo como texto: se pone al día con la ficha
+function _nxHistFicha(orden, f){
+  try{
+    var h = (typeof DB !== 'undefined' && DB && DB.ordenesCerradas || []).find(function(x){ return x && ((orden.id && x.id === orden.id) || (orden.correlativo && x.correlativo === orden.correlativo)); });
+    if(!h) return;
+    var eq = f.codigo ? f.codigo + ' – ' + (f.marca || '') : (orden.clienteNombre || 'Equipo de cliente');
+    if(h.equipo !== eq) h.equipo = eq;
+    if(f.serie && h.serie !== f.serie) h.serie = f.serie;
+  }catch(e){}
+}
 function actualizarCampoOrden(tipo, id, campo, valor){
   const list = tipo==='prev' ? DB.preventivos : DB.correctivos;
   const orden = list.find(x=>x.id===id);
@@ -4293,10 +4346,13 @@ function actualizarCampoOrden(tipo, id, campo, valor){
   orden[campo] = valor;
   // Si se actualizan datos del equipo de cliente, crear/actualizar en DB.equipos
   if(['clienteNombre','clienteMarca','clienteModelo','clienteSerie'].includes(campo)){
-    const nom=orden.clienteNombre||'',marc=orden.clienteMarca||'',mod=orden.clienteModelo||'',ser=orden.clienteSerie||'';
-    if(nom&&marc&&mod){
-      const nuevoId=_guardarEquipoCliente(nom,marc,mod,ser);
-      if(nuevoId&&(orden.equipoId==='__cliente__'||!orden.equipoId)) orden.equipoId=nuevoId;
+    // (2026-12-04) si la orden ya tiene ficha de equipo de cliente, se corrige ESA ficha (antes se creaba otra y la orden seguía con la vieja)
+    if(!_nxCorregirFichaCliente(orden, campo)){
+      const nom=orden.clienteNombre||'',marc=orden.clienteMarca||'',mod=orden.clienteModelo||'',ser=orden.clienteSerie||'';
+      if(nom&&marc&&mod){
+        const nuevoId=_guardarEquipoCliente(nom,marc,mod,ser);
+        if(nuevoId&&(orden.equipoId==='__cliente__'||!orden.equipoId)) orden.equipoId=nuevoId;
+      }
     }
   }
   // (2026-10-06, pedido de Miguel) Al pasar a «En proceso» NO se llena la fecha/hora de inicio: la pone quien hace el trabajo.
