@@ -426,3 +426,28 @@ Miguel quiere que la Acción de Personal por vacaciones se pueda firmar con el d
 ### Antes de programar
 
 Revisa el flujo actual y **hazle a Miguel todas las preguntas que se te ocurran y que ayuden a definir o probar esta implementación**. Agrúpalas en una sola ronda si puedes. Empieza por confirmar desde qué pantalla y dispositivo firma cada persona (mismo teléfono o teléfonos distintos), cómo se identifica al jefe inmediato y a los firmantes autorizados de RRHH, cómo quedará el documento en el expediente desde que se comparte la versión con dos firmas hasta que se complete, qué hacer si se corrige o anula una acción ya firmada, qué aplica a las acciones históricas y cómo funcionará el contador (ventana de cumpleaños/aniversarios, pendientes frente a leídas y comportamiento al abrir la campana). Añade cualquier otra duda que encuentres. Presenta las decisiones a Miguel antes de empezar el cambio y muéstrale la prueba antes de publicar.
+
+### NX-COM-0012
+
+- **Fecha y hora:** 2026-12-04T08:00:06-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Repuestos utilizados en órdenes correctivas y preventivas, validación de cierre y PDF.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** Vistas de correctivos y preventivos, módulo de Solicitudes de Repuestos y generadores del PDF de órdenes. Revisa los puntos activos de MT y MH.
+- **Requiere autorización del propietario:** Sí. Aclara las decisiones pendientes con Miguel antes de programar y confirma el paso a producción con él.
+
+**Contenido**
+
+Miguel quiere registrar dentro de cada orden de **mantenimiento correctivo o preventivo** los repuestos e insumos efectivamente utilizados en el equipo, como filtros, aceite y otros consumibles. El módulo actual de **Solicitudes de Repuestos** sigue siendo el flujo para pedirlos. La nueva lista es un registro de lo utilizado y se guarda con la orden y su equipo.
+
+1. **Captura y consulta.** Agrega una cápsula plegable **«Repuestos utilizados»**, cerrada por defecto, en la orden de trabajo. Al tocarla, permite agregar, editar, quitar y revisar renglones de **Cantidad**, **Descripción** y **Número de parte**, con la presentación de las solicitudes como referencia. Cantidad y descripción son obligatorias por renglón; número de parte es opcional. Conserva lo registrado al guardar, reabrir y consultar el historial de la orden. Respeta los permisos y la sincronización existentes, especialmente al trabajar con señal intermitente.
+2. **Cierre.** La captura de repuestos utilizados debe ser obligatoria para completar la orden. Permite guardar el avance y la lista sin cerrar. Valida el requisito en todos los flujos activos que puedan completar correctivos o preventivos. Si falta información, indica qué corregir y abre la cápsula. Antes de definir cómo se cierra un trabajo sin consumo, pregúntale a Miguel si quiere una confirmación explícita **«No se utilizaron repuestos ni insumos»**. No inventes un renglón para cubrir ese caso. Consulta también qué debe ocurrir con órdenes antiguas que se reabran y con el cierre que se está planteando desde **Apoyo a mantenimiento** (NX-COM-0006).
+3. **Compartir la lista.** Agrega dentro de la cápsula **«Compartir lista»** para enviar únicamente los renglones de repuestos utilizados a un asesor de ventas. Confirma con Miguel el formato preferido y si debe incluir como referencia el número de orden o la identificación del equipo. Reutiliza el flujo de compartir de NEXO y contempla una opción usable cuando el dispositivo no pueda compartir.
+4. **PDF del cliente.** Incorpora en el PDF que se comparte con el cliente una sección **«Repuestos/insumos»** con la lista guardada y las tres columnas. Los números de parte opcionales pueden quedar vacíos. Verifica la paginación y las descripciones largas para que no se corten filas. Revisa los puntos que generan o comparten la orden, incluidos los generadores `compartirPDFOrden` en Gerencia MT y MH, para que aparezca la misma lista donde corresponda.
+5. **Antes de programar, pregúntale a Miguel lo necesario.** Revisa los flujos vigentes y agrupa tus preguntas. Además de los casos sin consumo y las órdenes antiguas, confirma quién puede registrar o corregir la lista, si puede editarse tras el cierre, cómo ingresar cantidades fraccionarias como 1,5 litros, si quiere copiar renglones desde una solicitud vinculada para luego confirmar lo que realmente se usó, qué apps de MT y MH deben incluir la edición, y qué datos verá el asesor en la lista compartida. Añade cualquier otra duda que encuentres durante la revisión.
+6. **Pruebas con datos ficticios.** Incluye un correctivo y un preventivo, un filtro con número de parte, un insumo sin número de parte, cantidades fraccionarias según lo que se acuerde, intento de cierre sin los datos requeridos, reapertura del registro para consultar el historial, carga con señal intermitente, lista compartida y PDF del cliente con varias filas y más de una página. Muestra a Miguel el resultado antes de publicar.
