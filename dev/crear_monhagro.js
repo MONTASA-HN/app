@@ -134,7 +134,7 @@ const G_REGLAS = [
   ['const _TAB_CORTINAS = true;', 'const _TAB_CORTINAS = false;   // MONHAGRO: sin cortinas', 1, 'cortinas'],
 ];
 // «monhaco» que quedan en la copia: cada uno revisado a mano (node dev/crear_monhagro.js --sobrantes los lista). Si cambia, revisar de nuevo.
-const G_SOBRAN = 178;   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad; +2: traslado de equipos a las tres)
+const G_SOBRAN = 182;   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad; +2: traslado de equipos a las tres; +4: lista de clientes de MONHACO)
 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');
@@ -181,6 +181,12 @@ function crearGerencia() {
   NAV.push(["    clientes:    {label:'Equipos de cliente', icon:'<span style=\"font-size:20px\">👤</span>', subs:{}, order:3},",
     "    tractores:   {label:'Tractores', icon:'<span style=\"font-size:20px\">🚜</span>', subs:{}, order:1.5},   // MONHAGRO\n"
     + "    clientes:    {label:'Equipos de cliente', icon:'<span style=\"font-size:20px\">👤</span>', subs:{}, order:3},", 1, 'grupo Tractores (lista)']);
+  // ── (04/12, Miguel: «el listado compartido que tenemos en MT y MH») la lista de clientes es la de MONHACO (la misma de MT Rental;
+  //    monhagro/clientesLista no existe). ──
+  NAV.push(["'monhagro/clientesLista'", "'monhaco/clientesLista'", 2, 'lista de clientes de MT y MONHACO (reportes)']);
+  NAV.push(["  return window._fbDB.ref(_SP_RAIZ + '/clientesLista')",
+    "  // MONHAGRO: la lista de clientes de las solicitudes es la de MT Rental y MONHACO (la misma)\n  return window._fbDB.ref('monhaco/clientesLista')", 1, 'lista de clientes de MT y MONHACO (solicitudes)']);
+  NAV.push(["'nx_rc_cli'", "'nx_rc_cli_mg'", 4, 'copia de la lista de clientes en el teléfono (aparte de la de MONHACO)']);
   s = aplicar(s, NAV, 'MONHAGRO_Gerencia');
   s = s.replace(RE_VER, "var APP_VERSION='';");
   revisarSobrantes(s, G_SOBRAN, 'MONHAGRO_Gerencia');
@@ -235,8 +241,13 @@ const T_REGLAS = [
   ['<button class="nav-btn" onclick="showTab(\'combustible\',this)">', '<button class="nav-btn" onclick="showTab(\'combustible\',this)" style="display:none" data-oculto="1">', 1, 'sin combustible'],
   ['<button class="nav-btn" id="btn-cobros" onclick="tecAbrirCobros(this)">', '<button class="nav-btn" id="btn-cobros" onclick="tecAbrirCobros(this)" style="display:none" data-oculto="1">', 1, 'sin cobros'],
   ['        <div class="dash-legend-item"><span class="dash-legend-dot" style="background:${COLORS_MES[2]}"></span>Cort. (${nCort})</div>\n        <div class="dash-legend-item"><span class="dash-legend-dot" style="background:${COLORS_MES[3]}"></span>Sold./Pint. (${nSold})</div>\n', '', 1, 'resumen del mes sin cortinas ni soldadura'],
+  // ── (04/12, Miguel: «el listado compartido que tenemos en MT y MH») la lista de clientes es la de MONHACO (la misma de MT Rental;
+  //    monhagro/clientesLista no existe). ──
+  ["'monhagro/clientesLista'", "'monhaco/clientesLista'", 1, 'lista de clientes de MT y MONHACO'],
+  ["'nx_rc_cli'", "'nx_rc_cli_mg'", 2, 'copia de la lista de clientes en el teléfono (aparte de la de MONHACO)'],
+  ["CLI = ['MONHACO (USO INTERNO)']", "CLI = ['MONHAGRO (USO INTERNO)']", 1, 'cliente interno (cobros, escondido)'],
 ];
-const T_SOBRAN = 103;   // revisados a mano el 04/12 (node dev/crear_monhagro.js --sobrantes)
+const T_SOBRAN = 103;   // revisados a mano el 04/12 (node dev/crear_monhagro.js --sobrantes; +1 lista de clientes de MONHACO, -1 cliente interno de cobros)
 function crearTecnicos() {
   let s = fs.readFileSync('MONHACO_Tecnicos.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
@@ -292,8 +303,11 @@ const L_REGLAS = [
   ['no se agrega a la flota MONHACO', 'no se agrega a la flota MONHAGRO', 1, 'equipos manuales'],
   ['Log\\u00edstica MONHACO.', 'Log\\u00edstica MONHAGRO.', 1, 'toma en curso'],
   ["'MONHACO (USO INTERNO)'", "'MONHAGRO (USO INTERNO)'", 3, 'cliente interno'],
+  // ── (04/12, Miguel: «el listado compartido que tenemos en MT y MH») la lista de clientes es la de MONHACO (la misma de MT Rental;
+  //    monhagro/clientesLista no existe). ──
+  ["'monhagro/clientesLista'", "'monhaco/clientesLista'", 2, 'lista de clientes de MT y MONHACO'],
 ];
-const L_SOBRAN = 49;   // fuera de la cápsula, revisados a mano el 04/12: comentarios, clientes por omisión del RC (sin uso) y RRHH de MT y MONHACO
+const L_SOBRAN = 51;   // fuera de la cápsula, revisados a mano el 04/12: comentarios, clientes por omisión del RC (sin uso), RRHH de MT y MONHACO y (+2) la lista de clientes de MONHACO
 function crearLogistica() {
   let s = fs.readFileSync('MONHACO_Logistica.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');

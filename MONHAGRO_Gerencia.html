@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='31d0652ce9d1';
+  var APP_VERSION='464606b33a63';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -6314,7 +6314,7 @@ function _rmOrdenes(cliente, mes){
 function _rmNorm(t){ return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase().replace(/\s+/g,' ').trim(); }
 function _rmClientes(){
   // (2026-11-12, Miguel) Lista OFICIAL de clientes (la de Solicitudes) + «MONHACO (USO INTERNO)»; primero los que tienen órdenes
-  let ofi = null; try{ ofi = JSON.parse(localStorage.getItem('nx_rc_cli')||'null'); }catch(e){}
+  let ofi = null; try{ ofi = JSON.parse(localStorage.getItem('nx_rc_cli_mg')||'null'); }catch(e){}
   if(!Array.isArray(ofi) || !ofi.length){ ofi = ['MONHAGRO (USO INTERNO)'].concat(CLIENTES_MONHACO); _rmCargarOficial(); }
   const conOrden = new Set();
   [].concat(DB.preventivos||[], DB.correctivos||[], DB.cortinas||[])
@@ -6328,9 +6328,9 @@ function _rmClientes(){
 let _rmOfiPidiendo = false;
 function _rmCargarOficial(){
   if(_rmOfiPidiendo || !window._fbDB) return; _rmOfiPidiendo = true;
-  window._fbDB.ref('monhagro/clientesLista').once('value').then(function(s){
+  window._fbDB.ref('monhaco/clientesLista').once('value').then(function(s){
     const v = s.val(); const L = (Array.isArray(v) ? v : Object.values(v||{})).map(function(x){ return x && x.nombre; }).filter(Boolean);
-    if(L.length){ try{ localStorage.setItem('nx_rc_cli', JSON.stringify(['MONHAGRO (USO INTERNO)'].concat(L))); }catch(e){}
+    if(L.length){ try{ localStorage.setItem('nx_rc_cli_mg', JSON.stringify(['MONHAGRO (USO INTERNO)'].concat(L))); }catch(e){}
       if(document.getElementById('rm-cliente') && !(document.activeElement && document.activeElement.id==='rm-cliente')) renderReporteMensual(); }
   }).catch(function(){}).then(function(){ _rmOfiPidiendo = false; });
 }
@@ -16099,7 +16099,8 @@ function _solCliCargar(){
   var k = 'nx_cli_lista_' + _SP_RAIZ;
   try{ var c = JSON.parse(localStorage.getItem(k) || 'null'); if(c && c.length) _SOL_CLI = c; }catch(e){}
   if(!window._fbDB) return Promise.resolve(_SOL_CLI || []);
-  return window._fbDB.ref(_SP_RAIZ + '/clientesLista').once('value').then(function(s){
+  // MONHAGRO: la lista de clientes de las solicitudes es la de MT Rental y MONHACO (la misma)
+  return window._fbDB.ref('monhaco/clientesLista').once('value').then(function(s){
     var v = s.val(), L = (Array.isArray(v) ? v : Object.values(v || {})).filter(function(x){ return x && x.nombre; });
     if(L.length){ _SOL_CLI = L; try{ localStorage.setItem(k, JSON.stringify(L)); }catch(e){} }
     return _SOL_CLI || [];
@@ -18196,12 +18197,12 @@ window._nxExcelConLogo = function(wbX, archivo){
 // clientes (la de Solicitudes) y el técnico de los técnicos de Personal MONHACO, para que los nombres salgan siempre iguales.
 (function(){
   var CLI = null, TEC = null;
-  try{ CLI = JSON.parse(localStorage.getItem('nx_rc_cli') || 'null'); TEC = JSON.parse(localStorage.getItem('nx_rc_tec') || 'null'); }catch(e){}
+  try{ CLI = JSON.parse(localStorage.getItem('nx_rc_cli_mg') || 'null'); TEC = JSON.parse(localStorage.getItem('nx_rc_tec') || 'null'); }catch(e){}
   function norm(t){ return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().replace(/\s+/g, ' ').trim(); }
   function cargar(){
     var db = window._fbDB; if(!db) return Promise.resolve();
-    var p1 = db.ref('monhagro/clientesLista').once('value').then(function(s){ var v = s.val(); var L = (Array.isArray(v) ? v : Object.values(v || {})).map(function(x){ return x && x.nombre; }).filter(Boolean);
-      if(L.length){ CLI = ['MONHAGRO (USO INTERNO)'].concat(L); try{ localStorage.setItem('nx_rc_cli', JSON.stringify(CLI)); }catch(e){} } }).catch(function(){});
+    var p1 = db.ref('monhaco/clientesLista').once('value').then(function(s){ var v = s.val(); var L = (Array.isArray(v) ? v : Object.values(v || {})).map(function(x){ return x && x.nombre; }).filter(Boolean);
+      if(L.length){ CLI = ['MONHAGRO (USO INTERNO)'].concat(L); try{ localStorage.setItem('nx_rc_cli_mg', JSON.stringify(CLI)); }catch(e){} } }).catch(function(){});
     var p2 = db.ref('monhagro/rrhh/plantilla').once('value').then(function(s){ var v = s.val() || {}; var L = Object.keys(v).map(function(k){ return v[k]; })
         .filter(function(p){ return p && p.n && (p.roles || []).indexOf('tec') >= 0; }).map(function(p){ return p.n; })
         .filter(function(n, i, a){ return a.indexOf(n) === i; }).sort(function(a, b){ return a.localeCompare(b, 'es'); });
