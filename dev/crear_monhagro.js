@@ -108,7 +108,7 @@ const G_REGLAS = [
   ["var emp = RAIZ === 'monhaco' ? 'MONHACO' : 'MT Rental';", "var emp = 'MONHAGRO';", 1, 'empresa del técnico'],
   ["var EMPRESA = R === 'monhaco' ? 'MONHACO' : 'MONTASA';", "var EMPRESA = R === 'monhagro' ? 'MONHAGRO' : R === 'monhaco' ? 'MONHACO' : 'MONTASA';", 1, 'Personal'],
   ["var EMP = R === 'monhaco' ? 'MONHACO' : 'MT RENTAL';", "var EMP = R === 'monhagro' ? 'MONHAGRO' : R === 'monhaco' ? 'MONHACO' : 'MT RENTAL';", 2, 'nombre de la empresa'],
-  ["function _eqNombreEmp(r){ return r === 'monhaco' ? 'MONHACO' : 'MT Rental'; }", "function _eqNombreEmp(r){ return r === 'monhagro' ? 'MONHAGRO' : r === 'monhaco' ? 'MONHACO' : 'MT Rental'; }", 1, 'nombre de la empresa del equipo'],
+  // (2026-12-04) _eqNombreEmp ya trae MONHAGRO en la de MONHACO (traslado a las tres empresas): no hace falta regla
   // ── las vacaciones las publican Gerencia MT y MONHACO; aquí solo se leen ──
   ["    if(rol() !== 'gerencia' || !listo) return;\n    var quiero = {}, h = hoy();", "    return;   // MONHAGRO: las publican Gerencia MT y MONHACO\n    var quiero = {}, h = hoy();", 1, 'vacaciones'],
   // ── selector de empresa: MONHAGRO activa ──
@@ -134,7 +134,7 @@ const G_REGLAS = [
   ['const _TAB_CORTINAS = true;', 'const _TAB_CORTINAS = false;   // MONHAGRO: sin cortinas', 1, 'cortinas'],
 ];
 // «monhaco» que quedan en la copia: cada uno revisado a mano (node dev/crear_monhagro.js --sobrantes los lista). Si cambia, revisar de nuevo.
-const G_SOBRAN = 176;   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad)
+const G_SOBRAN = 178;   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad; +2: traslado de equipos a las tres)
 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');

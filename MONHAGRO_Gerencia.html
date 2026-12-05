@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='f80a0fee42a0';
+  var APP_VERSION='8b57b0da76b5';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -7934,7 +7934,19 @@ function venderEquipo(){
 // Las órdenes se quedan en esta empresa (horas, viáticos y reportes intactos); en la ficha de la otra empresa se ven con
 // «📜 Historial en …» (solo lectura). El equipo conserva su id: así se encuentran sus órdenes.
 function _eqRaizApp(){ return 'monhagro'; }
-function _eqNombreEmp(r){ return r === 'monhagro' ? 'MONHAGRO' : r === 'monhaco' ? 'MONHACO' : 'MT Rental'; }
+function _eqNombreEmp(r){ return r === 'monhagro' ? 'MONHAGRO' : r === 'monhaco' ? 'MONHACO' : 'MT Rental'; }   // (2026-12-04) + MONHAGRO
+// (2026-12-04, Miguel: «no me deja trasladar equipos a MONHAGRO») con tres empresas, primero se elige a cuál: un botón por empresa
+function _eqElegirDestino(ops, cb){
+  var COL = { montasa: '#1f3864', monhaco: '#b45309', monhagro: '#1e7a3c' }, v = document.createElement('div');
+  v.id = 'eq-traslado-destino';
+  v.style.cssText = 'position:fixed;inset:0;z-index:100000;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:16px';
+  v.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:340px;width:100%;box-shadow:0 10px 30px rgba(0,0,0,.25)">'
+    + '<div style="font-weight:800;font-size:16px;color:#1f2937;margin-bottom:4px">🔁 Trasladar equipo</div><div style="font-size:13px;color:#555;margin-bottom:12px">¿A qué empresa?</div>'
+    + ops.map(function(d){ return '<button type="button" data-d="' + d + '" style="display:block;width:100%;margin:0 0 8px;padding:12px;border:none;border-radius:10px;background:' + COL[d] + ';color:#fff;font-weight:800;font-size:15px;cursor:pointer">' + _eqNombreEmp(d) + '</button>'; }).join('')
+    + '<button type="button" data-d="" style="display:block;width:100%;padding:10px;border:1px solid #ccc;border-radius:10px;background:#fff;color:#333;font-weight:600;cursor:pointer">Cancelar</button></div>';
+  v.addEventListener('click', function(ev){ var b = ev.target.closest ? ev.target.closest('button') : null; if(!b && ev.target !== v) return; v.remove(); var d = b ? b.getAttribute('data-d') : ''; if(d) cb(d); });
+  document.body.appendChild(v);
+}
 function _eqListaBase(v){ return Array.isArray(v) ? v.map(function(x, i){ return [String(i), x]; }) : Object.keys(v || {}).map(function(k){ return [k, v[k]]; }); }
 function _eqSiguienteCodigo(cod, lista){
   var m = String(cod || '').toUpperCase().match(/^([A-Z]+)-?(\d+)/); if(!m) return '';
@@ -7943,13 +7955,14 @@ function _eqSiguienteCodigo(cod, lista){
   var n = String(mx + 1); while(n.length < Math.max(2, m[2].length > 2 ? 2 : m[2].length)) n = '0' + n;
   return pref + '-' + n;
 }
-function trasladarEquipo(){
+function trasladarEquipo(D){   // (2026-12-04) D = empresa destino; sin ella, primero se elige
   if(!modalEquipoId) return;
   var eq = (DB.equipos || []).find(function(e){ return e && e.id === modalEquipoId; });
   if(!eq) return toast('Equipo no encontrado', true);
   if(eq.esGenerico || eq.esEquipoCliente){ toast('Solo se trasladan equipos de la flota', true); return; }
   if(!window._fbDB || !window._fbReady || !navigator.onLine){ alert('⚠️ SIN CONEXIÓN\n\nEl traslado necesita señal.'); return; }
-  var R = _eqRaizApp(), D = R === 'montasa' ? 'monhaco' : 'montasa', db = window._fbDB, idEq = eq.id, codViejo = eq.codigo;
+  var R = _eqRaizApp(), db = window._fbDB, idEq = eq.id, codViejo = eq.codigo;
+  if(['montasa', 'monhaco', 'monhagro'].indexOf(D) < 0 || D === R){ _eqElegirDestino(['montasa', 'monhaco', 'monhagro'].filter(function(x){ return x !== R; }), trasladarEquipo); return; }
   db.ref(D + '/equipos').once('value').then(function(s){
     var dest = _eqListaBase(s.val()).map(function(x){ return x[1]; }).filter(Boolean);
     if(dest.some(function(e){ return e.id === idEq; })){ alert('⚠️ Este equipo ya está en la flota de ' + _eqNombreEmp(D) + '.'); return; }
@@ -7968,6 +7981,7 @@ function trasladarEquipo(){
       // (2026-11-11) el tipo con el nombre de la empresa destino (MONHACO: MONTACARGAS / ELEVADORA; MT: Montacargas / Plataforma aérea)
       (function(){ var t = String(copia.tipo || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toUpperCase().trim();
         if(D === 'monhaco'){ if(t === 'MONTACARGAS') copia.tipo = 'MONTACARGAS'; else if(t === 'PLATAFORMA AEREA' || t === 'ELEVADORA') copia.tipo = 'ELEVADORA'; }
+        else if(D === 'monhagro'){ if(t === 'MONTACARGAS') copia.tipo = 'Montacargas'; else if(t === 'TRACTOR') copia.tipo = 'Tractor'; }   // (2026-12-04) MONHAGRO: Montacargas / Tractor; lo demás tal cual
         else { if(t === 'MONTACARGAS') copia.tipo = 'Montacargas'; else if(t === 'ELEVADORA' || t === 'PLATAFORMA AEREA') copia.tipo = 'Plataforma aérea'; } })();
       copia.trasladoDe = { raiz: R, codigo: codViejo, fecha: new Date().toISOString(), id: idEq };
       var ref = db.ref(D + '/equipos');
