@@ -289,7 +289,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='a67e30453512';
+  var APP_VERSION='51bc1a48df96';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -7948,6 +7948,28 @@ function _eqSiguienteCodigo(cod, lista){
   var n = String(mx + 1); while(n.length < Math.max(2, m[2].length > 2 ? 2 : m[2].length)) n = '0' + n;
   return pref + '-' + n;
 }
+// (2026-12-04, Miguel: «no me está trasladando de MH a MG») Saca el equipo de ESTA flota en la pantalla y en la base, y espera:
+// lápida (las reglas la piden para borrar) → borrar → comprobar que ya no está. Antes se dejaba al sincronizador, que solo borra mientras
+// la app sigue abierta: si estaba ocupado y se cerró la app o se cambió de empresa, el equipo quedaba en las dos flotas (MT-77).
+function _eqTerminarTraslado(R, D, idEq, codViejo, nuevo){
+  var db = window._fbDB, ref = db.ref(R + '/equipos');
+  DB.equipos = (DB.equipos || []).filter(function(e){ return e && e.id !== idEq; });
+  try{ window._borradasCache = window._borradasCache || {}; window._borradasCache[idEq] = Date.now(); }catch(e){}
+  saveDB(); try{ saveAllEquipos(); }catch(e){}
+  try{ renderEquipos(); }catch(e){}
+  var limite = new Promise(function(_, no){ setTimeout(function(){ no(new Error('sin respuesta de la base')); }, 20000); });
+  return Promise.race([limite, db.ref(R + '/_borradas/' + idEq).set(Date.now()).then(function(){
+    return ref.orderByChild('id').equalTo(idEq).once('value');
+  }).then(function(s){
+    var u = {}; s.forEach(function(c){ u[c.key] = null; });
+    return Object.keys(u).length ? ref.update(u) : null;
+  }).then(function(){ return ref.orderByChild('id').equalTo(idEq).once('value'); }).then(function(s){
+    var v = s.val(); if(v && Object.keys(v).length) throw new Error('sigue en la flota de ' + _eqNombreEmp(R));
+  })]).then(function(){ toast('✅ ' + codViejo + ' trasladado a ' + _eqNombreEmp(D) + ' como ' + nuevo); }, function(err){
+    console.warn('traslado (quitar de la flota)', err);
+    alert('⚠️ ' + codViejo + ' ya quedó en ' + _eqNombreEmp(D) + ' como ' + nuevo + ', pero no se pudo quitar de la flota de ' + _eqNombreEmp(R) + ' (' + (err && err.message) + ').\n\nCon señal, abre el equipo aquí y toca otra vez «🔁 Trasladar» → ' + _eqNombreEmp(D) + ' para terminar.');
+  });
+}
 function trasladarEquipo(D){   // (2026-12-04) D = empresa destino; sin ella, primero se elige
   if(!modalEquipoId) return;
   var eq = (DB.equipos || []).find(function(e){ return e && e.id === modalEquipoId; });
@@ -7958,7 +7980,19 @@ function trasladarEquipo(D){   // (2026-12-04) D = empresa destino; sin ella, pr
   if(['montasa', 'monhaco', 'monhagro'].indexOf(D) < 0 || D === R){ _eqElegirDestino(['montasa', 'monhaco', 'monhagro'].filter(function(x){ return x !== R; }), trasladarEquipo); return; }
   db.ref(D + '/equipos').once('value').then(function(s){
     var dest = _eqListaBase(s.val()).map(function(x){ return x[1]; }).filter(Boolean);
-    if(dest.some(function(e){ return e.id === idEq; })){ alert('⚠️ Este equipo ya está en la flota de ' + _eqNombreEmp(D) + '.'); return; }
+    if(dest.some(function(e){ return e.id === idEq; })){   // (2026-12-04) ¿traslado a medias? (llegó allá pero no salió de aquí): se termina
+      return db.ref(R + '/equiposTrasladados/' + idEq).once('value').then(function(st){
+        var t = st.val();
+        if(!t || t.destino !== D){ alert('⚠️ Este equipo ya está en la flota de ' + _eqNombreEmp(D) + '.'); return; }
+        var cn = t.codigoNuevo || codViejo;
+        if(!confirm('🔁 ' + codViejo + ' ya está en ' + _eqNombreEmp(D) + ' como ' + cn + ', pero no salió de la flota de ' + _eqNombreEmp(R) + '.\n\n¿Quitarlo de ' + _eqNombreEmp(R) + ' para terminar el traslado?')) return;
+        solicitarPINAccion(function(){
+          try{ cerrarModal(); }catch(e){}
+          toast('Terminando el traslado de ' + codViejo + '…');
+          _eqTerminarTraslado(R, D, idEq, codViejo, cn);
+        }, '🔁 Terminar el traslado de ' + codViejo + ' a ' + _eqNombreEmp(D), 'Ingresa tu PIN para quitarlo de esta flota');
+      }, function(){ alert('⚠️ No se pudo revisar el traslado. Intenta de nuevo con señal.'); });
+    }
     var prop = _eqSiguienteCodigo(codViejo, dest) || codViejo;
     var abiertas = ['preventivos', 'correctivos', 'logistica', 'revisiones', 'soldaduras'].reduce(function(n, c){
       return n + ((DB[c] || []).filter(function(o){ return o && o.equipoId === idEq && !o.completado && !o.cerrado && o.estado !== 'Completado' && o.estado !== 'Cancelado'; }).length); }, 0);
@@ -7989,14 +8023,12 @@ function trasladarEquipo(D){   // (2026-12-04) D = empresa destino; sin ella, pr
         });
       }).then(buscar)]).then(function(quedo){
         if(!quedo) throw new Error('el equipo no quedó en ' + _eqNombreEmp(D));
-        db.ref(R + '/equiposTrasladados/' + idEq).set({ codigo: codViejo, codigoNuevo: nuevo, destino: D, fecha: copia.trasladoDe.fecha,
-          marca: eq.marca || '', modelo: eq.desc || eq.modelo || '', serie: eq.serie || '' }).catch(function(){});
-        // Ya está en la otra empresa: ahora sí sale de esta flota (el sincronizador pone la lápida)
-        DB.equipos = (DB.equipos || []).filter(function(e){ return e.id !== idEq; });
-        saveDB(); try{ saveAllEquipos(); }catch(e){}
-        Promise.resolve(_Sync.guardar()).catch(function(){});
-        try{ renderEquipos(); }catch(e){}
-        toast('✅ ' + codViejo + ' trasladado a ' + _eqNombreEmp(D) + ' como ' + nuevo);
+        // Ya está en la otra empresa: la anotación primero (con ella, «Trasladar» otra vez termina un traslado a medias) y después sale
+        // de esta flota esperando a la base (2026-12-04: antes se dejaba al sincronizador y MT-77 quedó en las dos flotas)
+        return db.ref(R + '/equiposTrasladados/' + idEq).set({ codigo: codViejo, codigoNuevo: nuevo, destino: D, fecha: copia.trasladoDe.fecha,
+          marca: eq.marca || '', modelo: eq.desc || eq.modelo || '', serie: eq.serie || '' }).catch(function(){}).then(function(){
+          _eqTerminarTraslado(R, D, idEq, codViejo, nuevo);
+        });
       }).catch(function(err){
         console.warn('traslado', err);
         alert('⚠️ No se pudo trasladar ' + codViejo + ' (' + (err && err.message) + ').\n\nEl equipo sigue en esta flota; intenta de nuevo.');
