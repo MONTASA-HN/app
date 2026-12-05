@@ -92,6 +92,7 @@ const G_REGLAS = [
   // ── textos y enlaces ──
   ['<title>Nexo Gerencia MH</title>', '<title>Nexo Gerencia MG</title>', 1, 'título'],
   ['href="/app/manifest_monhaco_ger.json"', 'href="/app/manifest_monhagro_ger.json"', 1, 'manifiesto'],
+  ['<meta name="apple-mobile-web-app-title" content="Nexo Ger. MH">', '<meta name="apple-mobile-web-app-title" content="Nexo Ger. MG">', 1, 'nombre del ícono en iPhone'],   // (2026-12-04) instalaba como «Nexo Ger. MH»
   ['https://montasa-hn.github.io/app/MONHACO_Logistica.html', 'https://montasa-hn.github.io/app/MONHAGRO_Logistica.html', 2, 'enlace a Logística'],
   ['https://montasa-hn.github.io/app/MONHACO_Tecnicos.html', 'https://montasa-hn.github.io/app/MONHAGRO_Tecnicos.html', 2, 'enlace a Técnicos'],
   [' - MONHACO*', ' - MONHAGRO*', 8, 'mensajes de WhatsApp'],
