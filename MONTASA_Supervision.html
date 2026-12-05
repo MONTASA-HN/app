@@ -380,7 +380,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='4d0da9235cba';
+  var APP_VERSION='0e0591101402';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -2090,11 +2090,14 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
 // Para que el personal de ESTA empresa sume también las horas que trabajó en órdenes de la otra (MONHACO ↔ MT Rental).
 // Solo LECTURA y en una lista aparte: estas órdenes NUNCA entran en DB ni en el sincronizador. Se empiezan a leer la primera vez
 // que se pide la productividad de noviembre 2026 en adelante. Cada orden sale como COPIA con _ajena: true.
+// (2026-12-04, Miguel: «que cuenten en su empresa») También las de MONHAGRO: las horas del personal de esta empresa en órdenes MG
+// suman aquí (MONHAGRO no tiene personal propio: la atienden técnicos y logística de MT y MH). Se leen las DOS otras empresas.
 (function(){
   var COLS = ['preventivos', 'correctivos', 'cortinas', 'cortinasReg', 'logistica', 'revisiones', 'evaluaciones', 'soldaduras'];   // cortinas de MONHACO viven en cortinasReg/<id>
   var AJ = {}, copias = {}, est = {}, subs = [], iniciado = false, ultimoIntento = 0, hayError = false, tr = null;
   function raiz(){ return window._nxRaiz || ((window._NX_EMP === 'monhaco' || /MONHACO_/i.test(location.pathname)) ? 'monhaco' : 'montasa'); }
   function otra(){ return raiz() === 'montasa' ? 'monhaco' : 'montasa'; }
+  function otras(){ var r = raiz(); return ['montasa', 'monhaco', 'monhagro'].filter(function(e){ return e !== r; }); }   // (2026-12-04) + MONHAGRO
   function lista(v){ return Array.isArray(v) ? v.filter(Boolean) : (v && typeof v === 'object' ? Object.keys(v).map(function(k){ return v[k]; }).filter(Boolean) : []); }
   function visible(id){ var el = document.getElementById(id); return !!(el && el.offsetParent !== null); }
   function repintar(){
@@ -2110,19 +2113,19 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
     var db = window._fbDB; if(!db || !db.ref) return;
     if(hayError && Date.now() - ultimoIntento < 30000) return;   // tras un rechazo, reintentar como mucho cada 30 s
     soltar(); iniciado = true; hayError = false; ultimoIntento = Date.now(); est = {};
-    var o = otra();
-    COLS.forEach(function(c){
-      var ref = db.ref(o + '/' + c);
-      var fn = function(s){ AJ[c] = lista(s.val()); copias = {}; est[c] = 1; repintar(); };
-      ref.on('value', fn, function(){ est[c] = -1; hayError = true; iniciado = false; repintar(); });
+    otras().forEach(function(o){ COLS.forEach(function(c){   // (2026-12-04) de las dos otras empresas (MONHAGRO incluida); se guarda por «empresa/colección»
+      var k = o + '/' + c, ref = db.ref(k);
+      var fn = function(s){ AJ[k] = lista(s.val()); copias = {}; est[k] = 1; repintar(); };
+      ref.on('value', fn, function(){ est[k] = -1; hayError = true; iniciado = false; repintar(); });
       subs.push({ ref: ref, fn: fn });
-    });
+    }); });
   }
-  function fuenteDe(col){
-    if(col !== 'cortinas') return AJ[col] || [];
+  function fuenteDe(col){ var t = []; otras().forEach(function(o){ t = t.concat(fuenteEmp(o, col)); }); return t; }   // (2026-12-04) las dos otras empresas
+  function fuenteEmp(o, col){
+    if(col !== 'cortinas') return AJ[o + '/' + col] || [];
     var out = [], visto = {};   // como _mergeCort de MONHACO: primero cortinasReg, luego lo que solo esté en cortinas
-    (AJ.cortinasReg || []).forEach(function(x){ if(x && x.id){ visto[x.id] = 1; out.push(x); } });
-    (AJ.cortinas || []).forEach(function(x){ if(x && x.id && !visto[x.id]) out.push(x); });
+    (AJ[o + '/cortinasReg'] || []).forEach(function(x){ if(x && x.id){ visto[x.id] = 1; out.push(x); } });
+    (AJ[o + '/cortinas'] || []).forEach(function(x){ if(x && x.id && !visto[x.id]) out.push(x); });
     return out;
   }
   window._nxOrdAjenas = function(col){
@@ -2134,16 +2137,17 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
       return c; });
     return copias[col];
   };
-  window._nxAjenasEstado = function(){ return hayError ? 'error' : (iniciado && COLS.every(function(c){ return est[c] === 1; })) ? 'listo' : 'cargando'; };
+  window._nxAjenasEstado = function(){ return hayError ? 'error' : (iniciado && otras().every(function(o){ return COLS.every(function(c){ return est[o + '/' + c] === 1; }); })) ? 'listo' : 'cargando'; };
   // Nota para la pantalla de productividad (dice cómo se calculó el mes)
   window._nxNotaAjenas = function(mes, anio){
     if(anio * 12 + mes < 2026 * 12 + 10) return '';   // octubre 2026 hacia atrás: como siempre, sin nota
     if(typeof window._nxProdNueva !== 'function' || !window._nxProdNueva(mes, anio))
       return '<div class="tb-nota" style="color:#b54708">⚠️ Este equipo aún no tiene la lista de personal compartida de las dos empresas (se publica al abrir Gerencia MT y Gerencia MONHACO): este mes se muestra con el cálculo anterior, cada orden en su empresa.</div>';
-    var nom = otra() === 'monhaco' ? 'MONHACO' : 'MT Rental', e = window._nxAjenasEstado();
-    if(e === 'error') return '<div class="tb-nota" style="color:#b54708">⚠️ No se pudieron leer las órdenes de ' + nom + ' (este equipo no tiene acceso o no hay señal): aquí faltan las horas que el personal de esta empresa trabajó en órdenes de ' + nom + '.</div>';
-    if(e === 'cargando') return '<div class="tb-nota">⏳ Cargando las horas trabajadas en órdenes de ' + nom + '…</div>';
-    return '<div class="tb-nota">Cada persona suma en su empresa: incluye las horas de este personal en órdenes de ' + nom + ' y no cuenta al personal de ' + nom + ' en órdenes de aquí.</div>';
+    var NOM = { montasa: 'MT Rental', monhaco: 'MONHACO', monhagro: 'MONHAGRO' }, nom = NOM[otra()], e = window._nxAjenasEstado();
+    var noms = otras().map(function(x){ return NOM[x]; }).join(' y ');   // (2026-12-04) + MONHAGRO
+    if(e === 'error') return '<div class="tb-nota" style="color:#b54708">⚠️ No se pudieron leer las órdenes de ' + noms + ' (este equipo no tiene acceso o no hay señal): aquí faltan las horas que el personal de esta empresa trabajó en órdenes de ' + noms + '.</div>';
+    if(e === 'cargando') return '<div class="tb-nota">⏳ Cargando las horas trabajadas en órdenes de ' + noms + '…</div>';
+    return '<div class="tb-nota">Cada persona suma en su empresa: incluye las horas de este personal en órdenes de ' + noms + ' y no cuenta al personal de ' + nom + ' en órdenes de aquí.</div>';
   };
   document.addEventListener('nx-dir', repintar);
   document.addEventListener('nx-acceso', function(){ if(hayError){ ultimoIntento = 0; repintar(); } });   // al aprobarse el equipo, volver a intentar
