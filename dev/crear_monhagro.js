@@ -149,9 +149,8 @@ function crearGerencia() {
     '<button class="nav-btn" style="display:none" onclick="showTab(\'' + t + '\',this)">', 1, 'esconder ' + t]);
   NAV.push(["      b.addEventListener('click', abrir);\n      nav.appendChild(b);",
     "      b.style.display = 'none';   // MONHAGRO: sin Administración (Personal y Accesos están en Gerencia MT y MONHACO; RRHH en Nexo RRHH)\n      b.addEventListener('click', abrir);\n      nav.appendChild(b);", 1, 'esconder Administración']);
-  const CSS = '<style id="nx-monhagro">/* MONHAGRO (dev/crear_monhagro.js): sin traslado de equipos a otra empresa */'
-    + '[onclick*="trasladarEquipo"]{display:none!important}</style>\n';
-  NAV.push(['<title>Nexo Gerencia MG</title>\n', '<title>Nexo Gerencia MG</title>\n' + CSS, 1, 'estilo de MONHAGRO']);
+  // (04/12, Miguel: «sí, muéstralo también en MONHAGRO») ya no se esconde «🔁 Trasladar» (antes un <style id="nx-monhagro"> lo tapaba):
+  // desde MONHAGRO se traslada a MT Rental o MONHACO.
   // Solo los tipos que Miguel pidió (04/12): Mantenimiento = preventivo y correctivo; Logística = entrega, retiro y apoyo mantenimiento.
   // Se quitan de «Tipo de orden» en Solicitudes y de las carpetas de Mantenimiento y Logística (el resto del código queda, sin uso).
   [['          <option value="cortinas" data-depto="mantenimiento">🚪 Cortinas / Niveladoras</option>\n', 'tipo cortinas'],
