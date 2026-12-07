@@ -473,3 +473,26 @@ Esta aclaración prevalece sobre cualquier interpretación general de NX-COM-001
 Para el personal incluido, el flujo se solicitó para cualquier tipo de acción de personal que se origine en esas dos Gerencias. Una sola acción se verá en las pantallas correspondientes. El orden confirmado es: (1) el propietario es el único firmante como jefe inmediato y firma desde Gerencia al crearla; (2) el colaborador firma desde su propio teléfono, en **Mis acciones de personal**; (3) la persona designada por el propietario en RRHH firma al final desde su teléfono. Para los tres roles, conserva las verificaciones de acceso y de etapa. Cada colaborador solo puede ver y firmar su propia acción, identificada por ficha y empresa vinculadas al teléfono aprobado. Mantén la aplicación del PDF de una hoja y la alerta de firma pendiente dentro del alcance acordado.
 
 Antes de programar, revisa cómo identificar inequívocamente ese grupo en los registros existentes y consulta al propietario si el dato actual no lo separa con certeza. Presenta las dudas pendientes de implementación sin asumir que debe migrarse al resto del personal ni a las acciones históricas. En las pruebas, compara personal incluido de ambas empresas con personal fuera de alcance en la misma empresa, y comprueba que el formato y flujo anteriores siguen funcionando para quienes quedan fuera.
+
+### NX-COM-0014
+
+- **Fecha y hora:** 2026-12-07T09:14:06-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Generar comprobantes de pago desde planillas Excel ya cargadas en RRHH.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `NEXO_RRHH.html`, sección de planillas y generadores `pdfComprobante` y `comprobantes`.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción.
+
+**Contenido**
+
+RRHH necesita generar comprobantes de pago de planillas confeccionadas fuera de NEXO cuyo Excel ya está cargado en RRHH. El propietario confirmó que los encabezados de ese Excel coinciden con los de la planilla de NEXO. Revisa el flujo activo donde se consultan esos archivos y reutiliza esa copia para que RRHH no tenga que volver a subirla.
+
+1. Agrega **Generar comprobantes** junto a los archivos de planilla compatibles. Lee la hoja de detalle por colaborador con los encabezados del formato existente. Permite confirmar la empresa y el período antes de generar. Cuando un libro tenga varias hojas o empresas, usa la hoja de detalle que corresponda y pide una selección si hay ambigüedad. Excluye encabezados repetidos, filas vacías, subtotales y hojas de resumen.
+2. Muestra una vista previa con cada colaborador y sus conceptos, total devengado, deducciones y neto según la planilla. Usa el código de colaborador junto con la empresa cuando esté disponible. Señala filas no identificadas, duplicadas o con montos inconsistentes, y evita emitir el PDF de una fila hasta resolverla. Si el Excel contiene fórmulas, toma sus resultados guardados. Si falta un resultado indispensable, señala la celda para revisión. La validación aritmética solo reporta diferencias y no modifica los montos.
+3. Reutiliza el diseño actual de NEXO y las descargas de **un PDF individual** o **un ZIP con un PDF por persona**. Revisa que `pdfComprobante` hoy usa `totFila`: para este origen pásale los valores históricos validados del Excel sin aplicar fórmulas, tasas, salarios, deducciones ni ajustes vigentes. No marques como recibido o firmado un comprobante que no lo esté. Generar o repetir las descargas solo lee el Excel y no crea otra planilla, no modifica la original ni contabiliza otro pago.
+4. Mantén los permisos de RRHH para el archivo y los comprobantes. Prueba con Excel ficticios del mismo formato, una planilla con dos colaboradores y otra con hojas de resumen, una fila con fórmulas sin resultado guardado, una diferencia en el neto y un caso de identificación ambigua. Comprueba que coincidan los importes del archivo y de cada PDF, que el ZIP incluya un archivo por cada fila válida seleccionada, y que sigan funcionando los comprobantes de las planillas generadas en NEXO. Presenta el resultado al propietario antes de publicar. Consulta con RRHH en privado si encuentras dudas sobre la hoja de origen o sus equivalencias.
