@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='6afb09c0988f';
+  var APP_VERSION='87d8318d736e';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1812,22 +1812,62 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     ventana('⬇ Excel del período', '<label>Quincena</label><select id="lp-p">' + ks.map(function(k){ return '<option value="' + k + '">' + titPlan({ periodo: k }) + ' (' + per[k].map(function(x){ return nomEmp(x.r); }).join(' + ') + ')</option>'; }).join('') + '</select>', function(w){
       var k = v(w, 'lp-p'); w.remove(); excelPlanilla(per[k], 'Planillas ' + quincenaLarga(k)); }, '⬇ Descargar');   // (2026-11-30) antes decía «MT y MH» aunque vinieran las 4 empresas
   }
-  // Archivo de pago para el banco (una por empresa), columnas del archivo que usa RRHH
+  // Archivo de pago para el banco (una por empresa).
+  // (2026-12-07, Elia vía Miguel, urgente: «el formato en el que entregas los Excel no es compatible con las subidas del banco»)
+  // Sale de LA MISMA plantilla de Elia (plantillas/archivo_pago_banco.xlsm, sacada de su archivo de MONHACO sin ninguna persona): hoja «Hoja3» con sus
+  // mismos títulos (RefCredito, Nombre Beneficiario, ID, Monto, Cuenta Credito, Banco, Tipo Cuenta, Departamento, Municipio, Direccion, Celular, Correo,
+  // Descripcion), sus anchos, colores y listas desplegables, y «Hoja2» oculta con departamentos, municipios y bancos. NEXO solo escribe las filas. Termina en .xlsm.
+  // Nombres con mayúscula solo en la primera letra de cada palabra; banco como en la lista de Hoja2 («BANCO ATLANTIDA»); tipo «Ahorros»/«Cheques»;
+  // ID como texto (no pierde el 0 inicial); Descripcion vacía, como en sus archivos. Nombres sin tildes ni ñ (en sus 37 nombres no hay ninguna: «Pena», no «Peña»).
+  var BANCO_PLANTILLA = 'plantillas/archivo_pago_banco.xlsm';
+  var BANCOS_LISTA = ['BANCO ATLANTIDA', 'BANCO CENTRAL DE HONDURAS', 'BANCO CUSCATLÁN HONDURAS, S.A.', 'BANCO DE OCCIDENTE', 'BANCO DE HONDURAS', 'BANCO HONDUREÑO DEL CAFE', 'BANCO DEL PAIS', 'BANCO LAFISE', 'BANCO FICENSA', 'BAC HONDURAS', 'BANCO PROMERICA', 'BANCO FICOHSA', 'BANCO DAVIVIENDA', 'BANRURAL', 'BANCO AZTECA', 'BANCO POPULAR', 'BANCO BANADESA', 'CEPROBAN'];   // = Hoja2 de la plantilla
+  function nomTitulo(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim().replace(/(^|[\s\-])(\S)/g, function(m, a, b){ return a + b.toUpperCase(); }); }
+  function bancoLista(b){ var k = function(x){ return norm(x).replace(/[^A-Z0-9]/g, ''); }, kb = k(b), kb2 = kb.replace(/^BANCO/, ''); if(!kb) return '';
+    var m = BANCOS_LISTA.filter(function(x){ return k(x) === kb; })[0] || BANCOS_LISTA.filter(function(x){ var kx = k(x).replace(/^BANCO/, ''); return kx === kb2 || kx.indexOf(kb2) === 0 || kb2.indexOf(kx) === 0; })[0];
+    return m || norm(b); }
+  function xmlEsc(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function filasBanco(raiz, p){
+    var c = D[raiz].config || {}, filas = [], sinCta = [];
+    filasOrden(p).forEach(function(f){ var t = totFila(raiz, f); if(t.neto <= 0) return; if(!f.cuenta) sinCta.push(f.nombre);
+      var fe = (D[f.raizFicha || raiz] || {}).empleados; fe = fe && fe[f.empId];   // (2026-11-30, Elia) municipio y dirección: los de la ficha de hoy
+      filas.push({ nombre: nomTitulo(f.nombre), id: String(f.identidad || '').replace(/\D/g, ''), monto: t.neto, cuenta: String(f.cuenta || '').replace(/\s+/g, ''), banco: bancoLista(f.banco || ''),
+        tipo: /cheq|corr/i.test(f.tipoCuenta || '') ? 'Cheques' : 'Ahorros', depto: String(c.bancoDepto || 'CORTES').toUpperCase(), muni: String((fe && fe.municipio) || f.municipio || c.bancoMunicipio || 'SAN PEDRO SULA').toUpperCase(),
+        dir: (fe && fe.direccion) || f.direccion || '', cel: String(f.telefono || '').replace(/\D/g, ''), correo: f.correo || '' }); });
+    return { filas: filas, sinCta: sinCta };
+  }
+  // Escribe las filas en la plantilla (JSZip ya abierto). Devuelve el mismo zip.
+  function llenarPlantillaBanco(zip, filas){
+    return Promise.all([zip.file('xl/worksheets/sheet1.xml').async('string'), zip.file('xl/sharedStrings.xml').async('string')]).then(function(x){
+      var hoja = x[0], sst = x[1], cad = (sst.match(/<si>[\s\S]*?<\/si>/g) || []).map(function(s){ return s.replace(/<[^>]+>/g, ''); }), idx = {}, nuevas = [], refs = 0;
+      cad.forEach(function(s, i){ if(idx[s] == null) idx[s] = i; });
+      var cs = function(v){ v = xmlEsc(v); refs++; if(idx[v] == null){ idx[v] = cad.length + nuevas.length; nuevas.push('<si><t xml:space="preserve">' + v + '</t></si>'); } return idx[v]; };
+      var celda = function(col, r, est, v, num){ var ref = col + r; if(v === '' || v == null) return '<c r="' + ref + '" s="' + est + '"/>';
+        return num ? '<c r="' + ref + '" s="' + est + '"><v>' + v + '</v></c>' : '<c r="' + ref + '" s="' + est + '" t="s"><v>' + cs(v) + '</v></c>'; };
+      var esNum = function(d, max){ return /^[1-9]\d*$/.test(d) && d.length <= max; };   // como en su archivo: cuentas y celulares como número, salvo que empiecen en 0
+      // estilos de las celdas = los de las filas de su archivo (columna por columna)
+      var xml = filas.map(function(f, i){ var r = i + 2;
+        return '<row r="' + r + '" spans="1:13">' + celda('A', r, 8, i + 1, true) + celda('B', r, 8, f.nombre) + celda('C', r, 17, f.id) + celda('D', r, 33, r2(f.monto), true)
+          + (esNum(f.cuenta, 15) ? celda('E', r, 8, f.cuenta, true) : celda('E', r, 13, f.cuenta)) + celda('F', r, 12, f.banco) + celda('G', r, 13, f.tipo) + celda('H', r, 13, f.depto) + celda('I', r, 13, f.muni)
+          + celda('J', r, 14, f.dir) + (f.cel.length === 8 && esNum(f.cel, 8) ? celda('K', r, 8, f.cel, true) : celda('K', r, 14, f.cel)) + celda('L', r, 15, f.correo) + celda('M', r, 14, '') + '</row>'; }).join('');
+      hoja = hoja.replace('</sheetData>', xml + '</sheetData>').replace(/<dimension ref="[^"]*"\/>/, '<dimension ref="A1:M' + (filas.length + 1) + '"/>');
+      var cuenta = +((sst.match(/<sst[^>]* count="(\d+)"/) || [])[1] || 0) + refs;
+      sst = sst.replace(/(<sst[^>]*?) count="\d+"/, '$1 count="' + cuenta + '"').replace(/uniqueCount="\d+"/, 'uniqueCount="' + (cad.length + nuevas.length) + '"').replace('</sst>', nuevas.join('') + '</sst>');
+      zip.file('xl/worksheets/sheet1.xml', hoja); zip.file('xl/sharedStrings.xml', sst); return zip;
+    });
+  }
   function archivoBanco(raiz, p){
-    var c = D[raiz].config || {};
-    libPlanillaXLSX().then(function(XLSX){   // (2026-11-30, Elia) con la librería de formato para el color del título (sin ella sale como antes)
-      var desc = 'PAGO ' + (p.titulo || titPlan(p)).replace('PLANILLA ', 'PLANILLA ');
-      var A = [['Referencia', 'Nombre del beneficiario', 'Identidad', 'Monto', 'Cuenta de crédito', 'Banco', 'Tipo de cuenta', 'Departamento', 'Municipio', 'Dirección', 'Celular', 'Correo', 'Descripción']];
-      var n = 0, sinCta = [];
-      filasOrden(p).forEach(function(f){ var t = totFila(raiz, f); if(t.neto <= 0) return; if(!f.cuenta) sinCta.push(f.nombre); n++;
-        var fe = (D[f.raizFicha || raiz] || {}).empleados; fe = fe && fe[f.empId];   // (2026-11-30, Elia) municipio y dirección: los de la ficha de hoy
-        A.push([n, String(f.nombre).toUpperCase(), String(f.identidad || '').replace(/\D/g, ''), t.neto, String(f.cuenta || ''), f.banco || '', (f.tipoCuenta || 'Ahorros').toUpperCase(), c.bancoDepto || 'CORTES', String((fe && fe.municipio) || f.municipio || c.bancoMunicipio || 'SAN PEDRO SULA').toUpperCase(), (fe && fe.direccion) || f.direccion || '', String(f.telefono || '').replace(/\D/g, ''), f.correo || '', desc]); });
-      var ws = XLSX.utils.aoa_to_sheet(A); ws['!cols'] = [8, 34, 16, 12, 18, 16, 12, 12, 16, 30, 12, 26, 34].map(function(w){ return { wch: w }; });
-      // (2026-11-30, Elia) fila de títulos en rojo oscuro (#C00000) con letra blanca, como su archivo; los datos no cambian
-      if(XLSX === window._XLSXS) A[0].forEach(function(t, i){ var ce = ws[XLSX.utils.encode_cell({ r: 0, c: i })]; if(ce) ce.s = { fill: { patternType: 'solid', fgColor: { rgb: 'C00000' } }, font: { name: 'Calibri', sz: 11, color: { rgb: 'FFFFFF' } } }; });
-      var wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'Pago'); XLSX.writeFile(wb, ('Banco_' + nomEmp(raiz) + '_' + (p.titulo || p.periodo)).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx');
-      if(sinCta.length) alert('⚠️ Sin número de cuenta en la ficha:\n• ' + sinCta.join('\n• ') + '\n\nComplétalas y usa «🔄 Actualizar datos de fichas».');
-    }).catch(function(er){ aviso('No se pudo generar: ' + er.message, true); });
+    var fb = filasBanco(raiz, p), filas = fb.filas, sinCta = fb.sinCta;
+    if(!filas.length){ alert('No hay montos a pagar en esta planilla.'); return; }
+    aviso('Armando el archivo del banco…');
+    Promise.all([cargarZip(), fetch(BANCO_PLANTILLA + '?v=' + Date.now()).then(function(r){ if(!r.ok) throw new Error('no se encontró la plantilla del banco'); return r.arrayBuffer(); })])
+      .then(function(r){ return window.JSZip.loadAsync(r[1]); }).then(function(zip){ return llenarPlantillaBanco(zip, filas); })
+      .then(function(zip){ return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12', compression: 'DEFLATE' }); })
+      .then(function(b){
+        var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = ('Banco_' + nomEmp(raiz) + '_' + (p.titulo || p.periodo)).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsm';
+        document.body.appendChild(a); a.click(); setTimeout(function(){ URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+        aviso('🏦 Archivo del banco listo (' + filas.length + ' personas, .xlsm)');
+        if(sinCta.length) alert('⚠️ Sin número de cuenta en la ficha:\n• ' + sinCta.join('\n• ') + '\n\nComplétalas y usa «🔄 Actualizar datos de fichas».');
+      }).catch(function(er){ aviso('No se pudo generar el archivo del banco: ' + er.message, true); });
   }
   // Comprobante de pago (2026-11-18, Miguel: «los necesito individuales»): un PDF por empleado, en media carta horizontal.
   // Uno → se descarga el PDF. Varios → un .zip con un PDF por persona (Comprobante_<código>_<nombre>_<período>.pdf).
