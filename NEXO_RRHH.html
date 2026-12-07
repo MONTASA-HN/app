@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='87d8318d736e';
+  var APP_VERSION='7669b639d308';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1601,7 +1601,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var fir = p.firmas || {};
     c.innerHTML = '<div class="acc" style="margin:0 0 10px"><button class="bt" data-a="pl-volver">← Planillas</button></div>' + plCabNueva(raiz, p) + (ed && !esDecimo(p) ? avisoHEG(p) : '')
       + '<div class="card pl-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><div class="nm" style="font-size:17px">' + esc(p.titulo || titPlan(p)) + '</div><div class="sub">' + esc(cfg(raiz).razon) + ' · <span class="tag ' + (p.estado === 'cerrada' ? 'v' : 'n') + '">' + (p.historica ? '🗄 Histórica (cargada del Excel de RRHH)' : p.estado === 'cerrada' ? '✓ Cerrada' + (p.cerradaEn ? ' el ' + fmt(iso(new Date(p.cerradaEn))) : '') : 'Borrador: se guarda sola al escribir') + '</span></div></div>'
-      + '<div class="acc" style="margin:0">' + (ed && !esDecimo(p) ? '<span class="pl-franja"><button class="bt bp" data-a="pl-nov">🧾 Novedades de la quincena</button><button class="bt bp" data-a="pl-he">📥 Subir horas extra (Excel)</button></span>' : '') + (ed ? '<button class="bt" data-a="pl-agregar">➕ Agregar empleado</button><button class="bt" data-a="pl-refrescar">🔄 Actualizar datos de fichas</button><button class="bt bv" data-a="pl-cerrar">✓ Cerrar planilla</button>' : '')
+      + '<div class="acc" style="margin:0">' + (ed && !esDecimo(p) ? '<span class="pl-franja"><button class="bt bp" data-a="pl-nov">🧾 Novedades de la quincena</button></span>' : '') + (ed ? '<button class="bt" data-a="pl-agregar">➕ Agregar empleado</button><button class="bt" data-a="pl-refrescar">🔄 Actualizar datos de fichas</button><button class="bt bv" data-a="pl-cerrar">✓ Cerrar planilla</button>' : '')
       + (p.estado === 'cerrada' && permisoRol !== 'planilla' ? '<button class="bt" data-a="pl-reabrir">🔓 Reabrir</button>' : '')
       + '<button class="bt" data-a="pl-excel">⬇ Excel</button><button class="bt" data-a="pl-banco">🏦 Archivo del banco</button><button class="bt" data-a="pl-comps">📄 Comprobantes (todos)</button>' + (permisoRol !== 'planilla' ? '<button class="bt" data-a="pl-correos">✉️ Enviar comprobantes</button>' : '') + '' + (ed ? '<button class="bt br" data-a="pl-borrar">🗑</button>' : '') + '</div></div>'
       + '<div class="kv" style="margin-top:8px"><div><span>Colaboradores</span><b>' + rs.n + '</b></div><div><span>Planilla</span><b>L ' + mon(rs.planilla) + '</b></div><div><span>Comisiones</span><b>L ' + mon(rs.com) + '</b></div><div><span>Bonos</span><b>L ' + mon(rs.bon) + '</b></div><div><span>Horas extras</span><b>L ' + mon(rs.he) + '</b></div><div><span>Total a pagar</span><b style="font-size:17px">L ' + mon(rs.neto) + '</b></div></div></div>'
@@ -1830,7 +1830,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var c = D[raiz].config || {}, filas = [], sinCta = [];
     filasOrden(p).forEach(function(f){ var t = totFila(raiz, f); if(t.neto <= 0) return; if(!f.cuenta) sinCta.push(f.nombre);
       var fe = (D[f.raizFicha || raiz] || {}).empleados; fe = fe && fe[f.empId];   // (2026-11-30, Elia) municipio y dirección: los de la ficha de hoy
-      filas.push({ nombre: nomTitulo(f.nombre), id: String(f.identidad || '').replace(/\D/g, ''), monto: t.neto, cuenta: String(f.cuenta || '').replace(/\s+/g, ''), banco: bancoLista(f.banco || ''),
+      filas.push({ nombre: nomTitulo(f.nombre), id: String(f.identidad || '').replace(/\D/g, ''), monto: t.neto, cuenta: String(f.cuenta || '').replace(/\s+/g, ''), banco: bancoLista(f.banco || ''), bancoFicha: f.banco || '',
         tipo: /cheq|corr/i.test(f.tipoCuenta || '') ? 'Cheques' : 'Ahorros', depto: String(c.bancoDepto || 'CORTES').toUpperCase(), muni: String((fe && fe.municipio) || f.municipio || c.bancoMunicipio || 'SAN PEDRO SULA').toUpperCase(),
         dir: (fe && fe.direccion) || f.direccion || '', cel: String(f.telefono || '').replace(/\D/g, ''), correo: f.correo || '' }); });
     return { filas: filas, sinCta: sinCta };
@@ -1855,12 +1855,38 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       zip.file('xl/worksheets/sheet1.xml', hoja); zip.file('xl/sharedStrings.xml', sst); return zip;
     });
   }
+  // (2026-12-07, Miguel: MONHAGRO «igual a la tabla de Elia») MONHAGRO no usa la plantilla del banco: su archivo es una tabla sencilla en «Hoja1»
+  // (plantillas/archivo_pago_monhagro.xlsm, sacada de su archivo sin personas): títulos en B4:G4 «Nombre », «ID », «Cuenta», «Banco», «Tipo », «Valor a Pagar»,
+  // bordes gruesos alrededor, y abajo la fila TOTAL (B:F combinadas) con =SUMA de la columna G. Banco como ella lo escribe («Atlantida») y tipo «Ahorro».
+  var BANCO_PLANTILLA_MG = 'plantillas/archivo_pago_monhagro.xlsm';
+  function bancoCorto(b){ return String(b || '').replace(/^\s*banco\s+(del?\s+)?/i, '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim(); }   // «Banco Atlántida» → «Atlantida»
+  function llenarTablaMonhagro(zip, filas){
+    return Promise.all([zip.file('xl/worksheets/sheet1.xml').async('string'), zip.file('xl/sharedStrings.xml').async('string')]).then(function(x){
+      var hoja = x[0], sst = x[1], cad = (sst.match(/<si>[\s\S]*?<\/si>/g) || []).map(function(s){ return s.replace(/<[^>]+>/g, ''); }), idx = {}, nuevas = [], refs = 0;
+      cad.forEach(function(s, i){ if(idx[s] == null) idx[s] = i; });
+      var cs = function(v){ v = xmlEsc(v); refs++; if(idx[v] == null){ idx[v] = cad.length + nuevas.length; nuevas.push('<si><t xml:space="preserve">' + v + '</t></si>'); } return idx[v]; };
+      var celda = function(col, r, est, v, num){ var ref = col + r; if(v === '' || v == null) return '<c r="' + ref + '" s="' + est + '"/>';
+        return num ? '<c r="' + ref + '" s="' + est + '"><v>' + v + '</v></c>' : '<c r="' + ref + '" s="' + est + '" t="s"><v>' + cs(v) + '</v></c>'; };
+      // estilos de su tabla: 1.ª fila (borde arriba), última (borde abajo); las del medio (3 o más personas) solo con los bordes de los lados (19–23, agregados en la plantilla)
+      var PRI = [10, 11, 16, 12, 12, 13], ULT = [6, 7, 15, 8, 8, 9], MED = [19, 20, 21, 22, 22, 23], n = filas.length, tot = 0;
+      var xml = filas.map(function(f, i){ var r = i + 5, e = i === 0 ? PRI : i === n - 1 ? ULT : MED; tot += r2(f.monto);
+        return '<row r="' + r + '" spans="2:7"' + (i === n - 1 && n > 1 ? ' ht="15.75" thickBot="1"' : '') + '>' + celda('B', r, e[0], f.nombre) + celda('C', r, e[1], f.id)
+          + (/^[1-9]\d{0,14}$/.test(f.cuenta) ? celda('D', r, e[2], f.cuenta, true) : celda('D', r, e[2], f.cuenta)) + celda('E', r, e[3], bancoCorto(f.bancoFicha)) + celda('F', r, e[4], f.tipo === 'Cheques' ? 'Cheques' : 'Ahorro') + celda('G', r, e[5], r2(f.monto), true) + '</row>'; }).join('');
+      var t = n + 5;
+      xml += '<row r="' + t + '" spans="2:7" ht="15.75" thickBot="1">' + celda('B', t, 17, 'TOTAL') + celda('C', t, 18, '') + celda('D', t, 18, '') + celda('E', t, 18, '') + celda('F', t, 18, '')
+        + '<c r="G' + t + '" s="14"><f>SUM(G5:G' + (t - 1) + ')</f><v>' + r2(tot) + '</v></c></row>';
+      hoja = hoja.replace('</sheetData>', xml + '</sheetData><mergeCells count="1"><mergeCell ref="B' + t + ':F' + t + '"/></mergeCells>').replace(/<dimension ref="[^"]*"\/>/, '<dimension ref="B3:G' + t + '"/>');
+      var cuenta = +((sst.match(/<sst[^>]* count="(\d+)"/) || [])[1] || 0) + refs;
+      sst = sst.replace(/(<sst[^>]*?) count="\d+"/, '$1 count="' + cuenta + '"').replace(/uniqueCount="\d+"/, 'uniqueCount="' + (cad.length + nuevas.length) + '"').replace('</sst>', nuevas.join('') + '</sst>');
+      zip.file('xl/worksheets/sheet1.xml', hoja); zip.file('xl/sharedStrings.xml', sst); return zip;
+    });
+  }
   function archivoBanco(raiz, p){
-    var fb = filasBanco(raiz, p), filas = fb.filas, sinCta = fb.sinCta;
+    var fb = filasBanco(raiz, p), filas = fb.filas, sinCta = fb.sinCta, esMG = raiz === 'monhagro';
     if(!filas.length){ alert('No hay montos a pagar en esta planilla.'); return; }
     aviso('Armando el archivo del banco…');
-    Promise.all([cargarZip(), fetch(BANCO_PLANTILLA + '?v=' + Date.now()).then(function(r){ if(!r.ok) throw new Error('no se encontró la plantilla del banco'); return r.arrayBuffer(); })])
-      .then(function(r){ return window.JSZip.loadAsync(r[1]); }).then(function(zip){ return llenarPlantillaBanco(zip, filas); })
+    Promise.all([cargarZip(), fetch((esMG ? BANCO_PLANTILLA_MG : BANCO_PLANTILLA) + '?v=' + Date.now()).then(function(r){ if(!r.ok) throw new Error('no se encontró la plantilla del banco'); return r.arrayBuffer(); })])
+      .then(function(r){ return window.JSZip.loadAsync(r[1]); }).then(function(zip){ return esMG ? llenarTablaMonhagro(zip, filas) : llenarPlantillaBanco(zip, filas); })
       .then(function(zip){ return zip.generateAsync({ type: 'blob', mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12', compression: 'DEFLATE' }); })
       .then(function(b){
         var a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = ('Banco_' + nomEmp(raiz) + '_' + (p.titulo || p.periodo)).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsm';
@@ -2113,7 +2139,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   // · Si Miguel vuelve a subir el reporte, a Elia le sale un aviso con «Volver a jalar» (la planilla cerrada no se toca).
   // · Quien no se identifica seguro queda en «pendientes»: Elia lo elige una vez (se recuerda en config/heMapa).
   // · Cada fila cargada lleva heGer = v; si en el reporte nuevo esa persona ya no está, sus horas vuelven a 0.
-  // · El botón de Elia «Subir horas extra (Excel)» se queda como plan B.
+  // · El botón de Elia «Subir horas extra (Excel)» se queda como plan B. (2026-12-07, Miguel: «quítalo también») ya no se muestra; subirHorasExtra sigue en el código.
   // ══ UNA QUINCENA DE ATRASO (2026-11-23, Miguel) ══ Las horas extras se pagan en la quincena SIGUIENTE a la trabajada:
   //   planilla 1–15 nov paga 16–31 oct · 16–30 nov paga 1–15 nov · 1–15 ene paga 16–31 dic del año anterior. El índice sigue por quincena TRABAJADA.
   //   Funciones con «per» = quincena TRABAJADA (la del reporte); la planilla destino es hegPago(per). Horas escritas a mano no se pisan sin permiso.
