@@ -496,3 +496,26 @@ RRHH necesita generar comprobantes de pago de planillas confeccionadas fuera de 
 2. Muestra una vista previa con cada colaborador y sus conceptos, total devengado, deducciones y neto según la planilla. Usa el código de colaborador junto con la empresa cuando esté disponible. Señala filas no identificadas, duplicadas o con montos inconsistentes, y evita emitir el PDF de una fila hasta resolverla. Si el Excel contiene fórmulas, toma sus resultados guardados. Si falta un resultado indispensable, señala la celda para revisión. La validación aritmética solo reporta diferencias y no modifica los montos.
 3. Reutiliza el diseño actual de NEXO y las descargas de **un PDF individual** o **un ZIP con un PDF por persona**. Revisa que `pdfComprobante` hoy usa `totFila`: para este origen pásale los valores históricos validados del Excel sin aplicar fórmulas, tasas, salarios, deducciones ni ajustes vigentes. No marques como recibido o firmado un comprobante que no lo esté. Generar o repetir las descargas solo lee el Excel y no crea otra planilla, no modifica la original ni contabiliza otro pago.
 4. Mantén los permisos de RRHH para el archivo y los comprobantes. Prueba con Excel ficticios del mismo formato, una planilla con dos colaboradores y otra con hojas de resumen, una fila con fórmulas sin resultado guardado, una diferencia en el neto y un caso de identificación ambigua. Comprueba que coincidan los importes del archivo y de cada PDF, que el ZIP incluya un archivo por cada fila válida seleccionada, y que sigan funcionando los comprobantes de las planillas generadas en NEXO. Presenta el resultado al propietario antes de publicar. Consulta con RRHH en privado si encuentras dudas sobre la hoja de origen o sus equivalencias.
+
+### NX-COM-0015
+
+- **Fecha y hora:** 2026-12-08T12:34:38-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Desglose mensual y fórmulas en el Excel del décimo tercer mes.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `NEXO_RRHH.html`, planilla D13 y exportación a Excel.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción.
+
+**Contenido**
+
+El propietario confirmó que RRHH necesita ver y exportar el desglose de la **base mensual que NEXO usa para calcular el décimo tercer mes**. El cambio se limita a D13.
+
+1. En la pestaña del **Décimo tercer mes**, muestra una fila por colaborador con este orden: **Código, Nombre, Enero, Febrero, Marzo, Abril, Mayo, Junio, Julio, Agosto, Septiembre, Octubre, Noviembre, Diciembre, Días trabajados, Décimo tercer mes**. Usa el código y nombre de la planilla y conserva los datos y acciones existentes de D13.
+2. Cada mes debe mostrar la base usada por el cálculo vigente de NEXO: salario correspondiente, comisiones y bonos fijos cuando ya apliquen. Usa el cálculo y las fuentes que ya utiliza NEXO, incluidos los tramos por vigencia salarial y las planillas Excel cargadas cuando correspondan. No uses el neto pagado como base. Distingue un mes con monto cero de un mes o quincena con información faltante o todavía sin registrar. Evita duplicar importes cuando una misma quincena aparece en más de una fuente. Si el cálculo vigente no permite respaldar un mes con precisión, identifica el dato faltante sin inventar montos.
+3. Exporta la misma tabla a **Excel (.xlsx)**. Las celdas calculadas deben llevar **fórmulas reales**, con referencias a los datos de respaldo en el mismo libro, para que el licenciado pueda revisarlas y recalcular. Si hace falta, agrega una hoja visible de detalle con los tramos de salario, días y componentes mensuales. Conserva el método, el redondeo y los días trabajados que usa NEXO; evita aplicar la proporcionalidad dos veces. Si existe un ajuste manual en el flujo actual, identifica su origen y mantén la concordancia entre el importe visible en NEXO y el exportado.
+4. Prueba con datos ficticios un año completo, ingreso a mitad de un mes, cambio salarial, comisiones o bono fijo y una quincena faltante. Abre el Excel, comprueba que las fórmulas estén realmente en las celdas y que el resultado coincida al centavo con NEXO para los casos completos. Mantén los permisos de RRHH y presenta el resultado al propietario antes de publicar.
