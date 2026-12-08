@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='d4b2f0adc85b';
+  var APP_VERSION='3c5e95c6793e';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -20515,6 +20515,14 @@ window._nxExcelConLogo = function(wbX, archivo){
       if(!confirm(msg)) return;
       ov.remove();
       solicitarPINAccion(function(){
+        // (2026-12-08, Miguel: «me dice que ya lo corrigió pero la orden sigue con el horómetro malo y el aviso no se recalcula»)
+        // Mientras se escribe el número y el PIN llega la base (otro teléfono guardó algo) y la app cambia sus listas por copias
+        // nuevas: la orden abierta al principio ya no era la de la lista, el cambio quedaba en la copia vieja y no se subía.
+        // Ahora la orden, su copia del historial y el equipo se vuelven a buscar en las listas de AHORA, justo antes de guardar.
+        o = (tipo === 'prev' ? (DB.preventivos || []) : (DB.correctivos || [])).find(function(x){ return x && x.id === id; }) || null;
+        copias = (DB.ordenesCerradas || []).filter(function(x){ return x && x.id === id; });
+        if(!o && !copias.length){ toast('⚠️ No se guardó: la orden ' + (corr || '') + ' ya no está en el sistema', true); return; }
+        if(eq){ eq = (DB.equipos || []).find(function(e){ return e && e.id === eq.id; }) || null; var fichaAhora = eq ? num(eq.horometro) : null; conFicha = !!(conFicha && eq && fichaAhora != null && Math.abs(fichaAhora - antes) < 0.0001); }
         var marca = { ts: Date.now(), quien: quien(), antes: ref.horometro == null ? null : ref.horometro }, txt = String(n);
         [o].concat(copias).forEach(function(x){ if(!x) return; x.horometro = txt; x.horometroCorregido = { ts: marca.ts, quien: marca.quien, antes: marca.antes }; });
         if(conFicha){
@@ -20525,6 +20533,10 @@ window._nxExcelConLogo = function(wbX, archivo){
         try{ renderHistorial(); }catch(e){}
         try{ renderNotificacionesTab(); }catch(e){} try{ renderDashboard(); }catch(e){}
         toast('✏️ Horómetro de ' + (corr || 'la orden') + ' corregido: ' + fmt(n) + ' hrs' + (conFicha ? ' · ficha actualizada' : ''));
+        // (2026-12-08) Si a los 10 s la base todavía no lo confirma (sin señal), se avisa: se sube solo cuando vuelva la señal.
+        var colO = tipo === 'prev' ? 'preventivos' : 'correctivos';
+        setTimeout(function(){ try{ if(typeof _Sync !== 'undefined' && _Sync.pendienteReg && ((o && _Sync.pendienteReg(colO, id)) || (copias.length && _Sync.pendienteReg('ordenesCerradas', id))))
+          toast('⏳ La corrección de ' + (corr || 'la orden') + ' todavía no llega a la base (¿sin señal?). Se sube sola cuando haya señal: no cierres la app.', true); }catch(e){} }, 10000);
       }, '✏️ Corregir horómetro de ' + (corr || 'la orden'), 'Ingresa tu PIN para guardar la corrección');
     });
   };
