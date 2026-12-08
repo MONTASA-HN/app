@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ee8dd0a71dd5';
+  var APP_VERSION='49519ee1efab';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -769,7 +769,8 @@ var _Sync = (function(){
   var _APPK = String((typeof location !== 'undefined' && location.pathname.split('/').pop()) || 'app').replace(/\.html$/i, '');
   function _clave(){ return '_sync_base_' + raiz + '_' + _APPK; }
   function _guardarBase(){ try{ localStorage.setItem(_clave(), JSON.stringify(base)); }catch(e){} }
-  function _avisar(m){ try{ console.warn('[Sync] ' + m); }catch(e){} }
+  var _ultAvisos = [], corriendoDesde = 0;   // (2026-12-08) para el diagnóstico de «Corregir horómetro» (accesos/<uid>/diagHoro)
+  function _avisar(m){ try{ _ultAvisos.push(new Date().toTimeString().slice(0, 8) + ' ' + String(m).slice(0, 160)); if(_ultAvisos.length > 8) _ultAvisos.shift(); }catch(e){} try{ console.warn('[Sync] ' + m); }catch(e){} }
   function _nombre(o){ return (o && (o.correlativo || o.codigo)) || 'un registro'; }
 
   // ── Números de orden repetidos (2026-10-13, auditoría etapa 4) ─────────────────────────────────────────
@@ -1129,7 +1130,7 @@ var _Sync = (function(){
   function guardar(){
     if(!db || !raiz) return Promise.resolve();
     if(corriendo){ pendiente = true; try{ activas.forEach(_anotarPendientes); }catch(_eA){} return Promise.resolve(); }   // (2026-11-24) anota lo nuevo aunque no se envíe todavía
-    corriendo = true;
+    corriendo = true; corriendoDesde = Date.now();
     var prom = [];
     activas.forEach(function(c){ prom = prom.concat(_guardarCol(c)); });
     // (2026-10-30) Una subida colgada (se fue la señal a mitad) ya no deja trabado el guardado de toda la sesión: a los 30 s se sigue
@@ -1239,7 +1240,7 @@ var _Sync = (function(){
       for(var j = 0; j < l.length; j++){ if(l[j] && l[j].id && pendienteReg(activas[i], l[j].id)) return true; } }
     return false;
   }
-  return { iniciar: iniciar, guardar: guardar, mezclar: mezclar, pendienteReg: pendienteReg, hayPendientes: hayPendientes, _estado: function(){ return { base: base, claves: claves, listo: listo }; } };
+  return { iniciar: iniciar, guardar: guardar, mezclar: mezclar, pendienteReg: pendienteReg, hayPendientes: hayPendientes, _estado: function(){ return { base: base, claves: claves, listo: listo, raiz: raiz, corriendo: corriendo, corriendoDesde: corriendoDesde, pendiente: pendiente, enVuelo: Object.keys(enVuelo).length, avisos: _ultAvisos.slice() }; } };
 })();
 </script>
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -20477,6 +20478,30 @@ window._nxExcelConLogo = function(wbX, archivo){
   function fmt(n){ return Number(n).toLocaleString('en-US', { maximumFractionDigits: 2 }); }
   function esc(t){ return window._x ? window._x(t) : String(t == null ? '' : t); }
   function quien(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim() || 'Gerencia'; }
+  // (2026-12-08, tarde) ESCRITURA DIRECTA de la corrección: transacción en <raíz>/<colección>/<posición> que confirma el id (si en esa
+  // posición no está, lo busca por id). Devuelve 'ok' o el motivo por el que NO se guardó. Sin señal, espera a que vuelva (como el resto).
+  function _horoRaiz(){ try{ var r = _Sync._estado().raiz; if(r) return r; }catch(e){} return null; }
+  function _horoTx(raiz, col, k, id, fn){
+    return window._fbDB.ref(raiz + '/' + col + '/' + k).transaction(function(cur){ if(cur === null) return null; if(!cur || cur.id !== id) return; return fn(cur); })
+      .then(function(r){ var v = r && r.snapshot && r.snapshot.val(); return !!(r && r.committed && v && v.id === id); });
+  }
+  function _horoEscribir(col, id, fn){
+    var raiz = _horoRaiz(); if(!raiz || !window._fbDB) return Promise.resolve('la app todavía no está conectada a la base');
+    var k; try{ k = ((_Sync._estado().claves || {})[col] || {})[id]; }catch(e){}
+    var buscar = function(){ return window._fbDB.ref(raiz + '/' + col).orderByChild('id').equalTo(id).once('value').then(function(q){
+      var kk = null; q.forEach(function(ch){ var v = ch.val(); if(kk === null && v && v.id === id) kk = ch.key; });
+      return kk === null ? 'no está en la base' : _horoTx(raiz, col, kk, id, fn).then(function(ok){ return ok ? 'ok' : 'la base no lo confirmó'; }); }); };
+    return (k === undefined ? buscar() : _horoTx(raiz, col, k, id, fn).then(function(ok){ return ok ? 'ok' : buscar(); }))
+      .catch(function(e){ return 'error de la base: ' + String((e && (e.code || e.message)) || e).slice(0, 120); });
+  }
+  // Diagnóstico de cada corrección (cómo estaba el guardado general de esta app) en accesos/<uid>/diagHoro: para saber por qué no subía.
+  function _horoDiag(d){
+    try{ var a = window._nxAcceso || {}; if(!a.uid || !window._fbDB) return;
+      var s = {}; try{ var E = _Sync._estado(); ['raiz', 'corriendo', 'corriendoDesde', 'pendiente', 'enVuelo', 'avisos'].forEach(function(k){ s[k] = E[k]; }); s.listo = E.listo; }catch(e){ s.error = String(e && e.message); }
+      d.ts = Date.now(); d.app = String(location.pathname.split('/').pop() || ''); d.v = String(window._nxVersion || ''); d.fbReady = !!window._fbReady; d.sync = s;
+      window._fbDB.ref('accesos/' + a.uid + '/diagHoro').push(JSON.parse(JSON.stringify(d))).catch(function(){});
+    }catch(e){}
+  }
   window._mantCorregirHoro = function(tipo, id){
     var lista = tipo === 'prev' ? (DB.preventivos || []) : (DB.correctivos || []);
     var o = lista.find(function(x){ return x && x.id === id; }) || null;
@@ -20526,20 +20551,36 @@ window._nxExcelConLogo = function(wbX, archivo){
         copias = (DB.ordenesCerradas || []).filter(function(x){ return x && x.id === id; });
         if(!o && !copias.length){ toast('⚠️ No se guardó: la orden ' + (corr || '') + ' ya no está en el sistema', true); return; }
         if(eq){ eq = (DB.equipos || []).find(function(e){ return e && e.id === eq.id; }) || null; var fichaAhora = eq ? num(eq.horometro) : null; conFicha = !!(conFicha && eq && fichaAhora != null && Math.abs(fichaAhora - antes) < 0.0001); }
-        var marca = { ts: Date.now(), quien: quien(), antes: ref.horometro == null ? null : ref.horometro }, txt = String(n);
-        [o].concat(copias).forEach(function(x){ if(!x) return; x.horometro = txt; x.horometroCorregido = { ts: marca.ts, quien: marca.quien, antes: marca.antes }; });
-        if(conFicha){
-          eq.horometro = txt;
-          if(typeof _syncEquipoCampoFB === 'function') _syncEquipoCampoFB(eq.id, 'horometro', txt);
-        }
-        saveDB();
-        try{ renderHistorial(); }catch(e){}
-        try{ renderNotificacionesTab(); }catch(e){} try{ renderDashboard(); }catch(e){}
-        toast('✏️ Horómetro de ' + (corr || 'la orden') + ' corregido: ' + fmt(n) + ' hrs' + (conFicha ? ' · ficha actualizada' : ''));
-        // (2026-12-08) Si a los 10 s la base todavía no lo confirma (sin señal), se avisa: se sube solo cuando vuelva la señal.
+        // (2026-12-08, tarde, Miguel: «el mensaje dice que ya se cambió pero la orden sigue con el horómetro incorrecto», ya con la versión
+        // nueva) La corrección ya NO depende del guardado general de la app: se escribe DIRECTO en la base (la orden, su copia del historial
+        // y, si corresponde, la ficha), registro por registro, y se espera la respuesta. «Corregido» sale solo cuando la base lo confirma;
+        // si no, dice que NO se guardó y por qué.
+        var txt = String(n), marca = { ts: Date.now(), quien: quien() }; if(ref.horometro != null) marca.antes = ref.horometro;
         var colO = tipo === 'prev' ? 'preventivos' : 'correctivos';
-        setTimeout(function(){ try{ if(typeof _Sync !== 'undefined' && _Sync.pendienteReg && ((o && _Sync.pendienteReg(colO, id)) || (copias.length && _Sync.pendienteReg('ordenesCerradas', id))))
-          toast('⏳ La corrección de ' + (corr || 'la orden') + ' todavía no llega a la base (¿sin señal?). Se sube sola cuando haya señal: no cierres la app.', true); }catch(e){} }, 10000);
+        var poner = function(x){ x.horometro = txt; x.horometroCorregido = marca.antes === undefined ? { quien: marca.quien, ts: marca.ts } : { antes: marca.antes, quien: marca.quien, ts: marca.ts }; return x; };
+        var ponerFicha = function(e){ e.horometro = txt; return e; };
+        var trabajos = [], que = [];
+        if(o){ trabajos.push(_horoEscribir(colO, id, poner)); que.push('la orden'); }
+        if(copias.length){ trabajos.push(_horoEscribir('ordenesCerradas', id, poner)); que.push('su copia del historial'); }
+        if(conFicha){ trabajos.push(_horoEscribir('equipos', eq.id, ponerFicha)); que.push('la ficha del equipo'); }
+        toast('⏳ Guardando en la base la corrección de ' + (corr || 'la orden') + '…');
+        var terminado = false;
+        setTimeout(function(){ if(!terminado) toast('⏳ La base todavía no confirma la corrección de ' + (corr || 'la orden') + ' (¿sin señal?). No cierres la app: aquí mismo se avisa cuando quede guardada.', true); }, 20000);
+        Promise.all(trabajos).then(function(res){
+          terminado = true;
+          var malos = [], bienOrden = false, fichaOk = false;
+          res.forEach(function(r, i){ if(r === 'ok'){ if(que[i] === 'la ficha del equipo') fichaOk = true; else bienOrden = true; } else malos.push(que[i] + ' (' + r + ')'); });
+          _horoDiag({ orden: corr, id: id, valor: txt, resultado: res, que: que });
+          if(!bienOrden){ toast('⚠️ NO se guardó la corrección de ' + (corr || 'la orden') + ': ' + (malos[0] || 'sin respuesta de la base') + '. Sigue con ' + (antes != null ? fmt(antes) + ' hrs' : 'el número anterior') + '. Inténtalo otra vez.', true); return; }
+          // la base ya lo tiene: este teléfono lo muestra igual (en las listas de AHORA)
+          (tipo === 'prev' ? (DB.preventivos || []) : (DB.correctivos || [])).concat(DB.ordenesCerradas || []).forEach(function(x){ if(x && x.id === id) poner(x); });
+          if(fichaOk){ var e2 = (DB.equipos || []).find(function(e){ return e && e.id === eq.id; }); if(e2) ponerFicha(e2); }
+          saveDB();
+          try{ renderHistorial(); }catch(e){}
+          try{ renderNotificacionesTab(); }catch(e){} try{ renderDashboard(); }catch(e){}
+          if(malos.length) toast('⚠️ ' + (corr || 'La orden') + ' quedó con ' + fmt(n) + ' hrs' + ', pero NO se guardó ' + malos.join(' ni ') + '.', true);
+          else toast('✅ ' + 'Horómetro' + ' de ' + (corr || 'la orden') + ' corregido en la base: ' + fmt(n) + ' hrs' + (fichaOk ? ' · ficha actualizada' : ''));
+        });
       }, '✏️ Corregir horómetro de ' + (corr || 'la orden'), 'Ingresa tu PIN para guardar la corrección');
     });
   };
