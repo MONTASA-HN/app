@@ -64,6 +64,7 @@ const G_REGLAS = [
   // ── los datos de MONHAGRO van en monhagro/ ──
   ["'monhaco/", "'monhagro/", 53, 'rutas de datos de la empresa'],
   ["ref('monhaco')", "ref('monhagro')", 5, 'raíz de la empresa'],
+  ["reservar('monhaco', 'CT'", "reservar('monhagro', 'CT'", 1, 'número de cortinas (sin uso: MONHAGRO no tiene cortinas)'],   // (2026-12-08)
   ['fotosOrden_monhaco', 'fotosOrden_monhagro', 8, 'fotos de las órdenes'],
   ["_Sync.iniciar('monhaco'", "_Sync.iniciar('monhagro'", 1, 'sincronizador'],
   ["const _RAIZ_APP = 'monhaco';", "const _RAIZ_APP = 'monhagro';", 1, '_RAIZ_APP'],
