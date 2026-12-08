@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='14249e87448a';
+  var APP_VERSION='12dd7f068ea2';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1500,14 +1500,71 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       if(c && (f.colsI || p.colsI || colsI(E.raiz, f)).indexOf(campo) >= 0){ r.total += c; r.n++; } }); });
     r.total = r2(r.total); return r;
   }
+  // ── (2026-12-08, NX-COM-0015 y Miguel) DESGLOSE MENSUAL del 13.º y 14.º: base de cada mes = salario × días ÷ 30 + comisiones + bono fijo ──
+  // El décimo es la suma de las 12 bases ÷ 12, que es lo mismo que salario × días ÷ 360 + (comisiones + bono) ÷ 12. Los días de cada tramo de
+  // salario se reparten por mes y cuadran con tramosDecimo. Miguel: el último mes del período (diciembre en el 13.º, junio en el 14.º) todavía no
+  // tiene planilla cuando se calcula: lleva el salario completo y, por cada quincena de ese mes que falte, la mitad del «promedio de los últimos
+  // 6 meses de comisiones» (comisiones de esos 6 meses ÷ meses trabajados en ellos, mínimo 1); «los bonos son fijos»: la quincena que falte repite
+  // el bono fijo de la misma quincena del mes anterior. Si la quincena ya tiene planilla, se usa lo real.
+  // redondeo a centavos sin el «ruido» de los decimales binarios: un décimo exacto de …,425 da …,43 sin importar el orden de la suma (como ROUND de Excel)
+  function rDec(n){ n = parseFloat(n) || 0; return Math.round(Number((n * 100).toPrecision(13))) / 100; }
+  function _ym(s2){ return String(s2).slice(0, 7); }
+  function _finMes(ym){ var a = ym.split('-'); return ym + '-' + String(new Date(+a[0], +a[1], 0).getDate()).padStart(2, '0'); }
+  function _sumMes(ym, n){ var a = ym.split('-'), d = new Date(+a[0], +a[1] - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); }
+  // monto de un campo por quincena ('2026-03-1' → L), con los mismos filtros que comisionesDecimo
+  function quincenasCampo(id, ini, fin, campo){
+    var Q = {};
+    EMPRESAS.forEach(function(E){ if(!D[E.raiz] || (D[E.raiz]._sinAcceso || {}).planillas) return; planillas(E.raiz).forEach(function(p){
+      if(esDecimo(p)) return; var a = String(p.periodo || '').split('-'); if(a.length !== 3 || !/^\d{4}$/.test(a[0]) || !/^\d{2}$/.test(a[1])) return;
+      var qi = a[0] + '-' + a[1] + '-' + (a[2] === '2' ? '16' : '01'), qf = a[0] + '-' + a[1] + '-' + (a[2] === '2' ? String(new Date(+a[0], +a[1], 0).getDate()) : '15');
+      if(qf < ini || qi > fin) return;
+      var f = (p.filas || {})[id], c = f ? parseFloat(f[campo]) || 0 : 0;
+      if(c && (f.colsI || p.colsI || colsI(E.raiz, f)).indexOf(campo) >= 0){ var k = a[0] + '-' + a[1] + '-' + (a[2] === '2' ? '2' : '1'); Q[k] = (Q[k] || 0) + c; } }); });
+    return Q;
+  }
+  function desgloseDecimo(raiz, e, rf, per){
+    var rg = rangoDecimo(per), ing = ingresoDe(rf, e), desde = ing && ing > rg.ini ? ing : rg.ini, T = tramosDecimo(rf, e.id, desde, rg.fin);
+    var C = quincenasCampo(e.id, desde, rg.fin, 'comision'), B = e.bonoFijo ? quincenasCampo(e.id, desde, rg.fin, 'bonificacion') : {};
+    var hay = {}; planillas(raiz).forEach(function(p){ if(!esDecimo(p)) hay[p.periodo] = 1; });
+    var usaC = (COL_ING[raiz] || []).indexOf('comision') >= 0, usaB = !!e.bonoFijo && (COL_ING[raiz] || []).indexOf('bonificacion') >= 0;
+    var ult = _ym(rg.fin), ant = _sumMes(ult, -1), M = [], ym = _ym(rg.ini), i;
+    for(i = 0; i < 12; i++, ym = _sumMes(ym, 1)){
+      var mi = ym + '-01', mf = _finMes(ym), a = desde > mi ? desde : mi, b = rg.fin < mf ? rg.fin : mf, m = { ym: ym, mes: MESES[+ym.slice(5) - 1], trabajado: a <= b, partes: [], q: [null, null] };
+      if(m.trabajado){
+        T.forEach(function(t, ti){ var x = t.desde > a ? t.desde : a, y = t.hasta < b ? t.hasta : b; if(x <= y) m.partes.push({ t: ti, salario: t.salario, dias: dias360(x, y) }); });
+        [1, 2].forEach(function(q){ var qi = ym + (q === 1 ? '-01' : '-16'), qf = q === 1 ? ym + '-15' : mf; if(qf < desde || qi > rg.fin) return;
+          var k = ym + '-' + q, falta = !hay[k] && (usaC || usaB);
+          m.q[q - 1] = { k: k, com: C[k] || 0, bono: B[k] || 0, falta: falta, est: falta && ym === ult }; });
+      }
+      M.push(m);
+    }
+    // los días de cada tramo cuadran con tramosDecimo (el ajuste de fin de mes del año de 360 días va en la última parte del tramo)
+    T.forEach(function(t, ti){ var ps = []; M.forEach(function(m){ m.partes.forEach(function(p2){ if(p2.t === ti) ps.push(p2); }); }); var s2 = ps.reduce(function(x, p2){ return x + p2.dias; }, 0); if(ps.length && s2 !== t.dias) ps[ps.length - 1].dias += t.dias - s2; });
+    M.forEach(function(m){ m.dias = m.partes.reduce(function(x, p2){ return x + p2.dias; }, 0); });
+    // promedio de comisiones de los 6 meses anteriores al último mes (÷ meses trabajados en esos 6, mínimo 1)
+    var vIni = _sumMes(ult, -6), V = M.filter(function(m){ return m.trabajado && m.ym >= vIni && m.ym <= ant; });
+    var vDias = V.reduce(function(x, m){ return x + m.dias; }, 0), vCom = V.reduce(function(x, m){ return x + m.q.reduce(function(y, q){ return y + (q ? q.com : 0); }, 0); }, 0);
+    var prom = vCom / Math.max(1, vDias / 30), est = { com: 0, bono: 0, faltan: [] };
+    M.forEach(function(m){ m.q.forEach(function(q, qi){ if(!q || !q.est) return; est.faltan.push(q.k);
+      q.com = usaC ? prom / 2 : 0; q.bono = usaB ? (B[ant + '-' + (qi + 1)] || 0) : 0; est.com += q.com; est.bono += q.bono; }); });
+    var fijo = 0, dias = 0;
+    M.forEach(function(m){ m.sal = m.partes.reduce(function(x, p2){ return x + p2.salario * p2.dias / 30; }, 0);
+      m.com = m.q.reduce(function(x, q){ return x + (q ? q.com : 0); }, 0); m.bono = m.q.reduce(function(x, q){ return x + (q ? q.bono : 0); }, 0);
+      m.base = m.sal + m.com + m.bono; m.estimado = m.q.some(function(q){ return q && q.est; }); m.falta = m.q.some(function(q){ return q && q.falta && !q.est; });
+      fijo += m.sal; dias += m.dias; });
+    return { meses: M, T: T, desde: desde, ing: ing, dias: dias, fijo: fijo, est: est, usaC: usaC, usaB: usaB, ventana: { ini: vIni, fin: ant, dias: vDias, com: vCom, prom: prom },
+      monto: M.reduce(function(x, m){ return x + m.base; }, 0) / 12 };
+  }
+  function _qTxt(k){ var a = k.split('-'), m = MESES[+a[1] - 1]; return (a[2] === '1' ? '1–15' : '16–' + new Date(+a[0], +a[1], 0).getDate()) + ' de ' + m; }
   function filaDecimo(raiz, e, rf, per){
     var f = filaDe(raiz, e, rf), rg = rangoDecimo(per), ing = ingresoDe(rf, e), desde = ing && ing > rg.ini ? ing : rg.ini;
     COL_ING[raiz].concat(COL_DED[raiz]).forEach(function(k){ delete f[k]; });
     f.tipoPl = /D13$/.test(per) ? 'd13' : 'd14'; f.ingreso = ing || '';
     var T = tramosDecimo(rf, e.id, desde, rg.fin), dias = T.reduce(function(a, t){ return a + t.dias; }, 0), fijo = T.reduce(function(a, t){ return a + t.salario * t.dias / 360; }, 0);
-    var CM = comisionesDecimo(e.id, desde, rg.fin), BN = e.bonoFijo ? comisionesDecimo(e.id, desde, rg.fin, 'bonificacion') : { total: 0, n: 0 }, monto = fijo + (CM.total + BN.total) / 12;
-    f.dias = dias; f.decimo = r2(monto); f.tramos = T; f.salarioPromedio = dias ? r2(monto * 360 / dias) : (parseFloat(f.salario) || 0);
+    var CM = comisionesDecimo(e.id, desde, rg.fin), BN = e.bonoFijo ? comisionesDecimo(e.id, desde, rg.fin, 'bonificacion') : { total: 0, n: 0 }, DG = desgloseDecimo(raiz, e, rf, per), monto = fijo + (CM.total + BN.total + DG.est.com + DG.est.bono) / 12;   // (2026-12-08) + lo estimado del último mes sin planilla
+    f.dias = dias; f.decimo = rDec(monto); f.tramos = T; f.salarioPromedio = dias ? r2(monto * 360 / dias) : (parseFloat(f.salario) || 0);
     f.comisiones = CM.total; f.comisionesQ = CM.n; f.bonos = BN.total; f.bonosQ = BN.n;
+    if(DG.est.com) f.comisionesEst = r2(DG.est.com); if(DG.est.bono) f.bonosEst = r2(DG.est.bono);
     f.otrosIngresos = 0; f.isr = 0; f.otrasDed = 0;
     var nt = [];
     if(!ing) nt.push('Sin fecha de ingreso en la ficha: se tomó el período completo (360 días). Revísalo.');
@@ -1515,6 +1572,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(T.length > 1) nt.push('Con aumentos: ' + T.map(function(t){ return 'L ' + mon(t.salario) + ' × ' + t.dias + ' d (' + fmt(t.desde) + '–' + fmt(t.hasta) + ')'; }).join(' + '));
     if(CM.total) nt.push('Incluye comisiones: L ' + mon(CM.total) + ' cobradas en ' + CM.n + (CM.n === 1 ? ' quincena' : ' quincenas') + ' del período ÷ 12 = L ' + mon(CM.total / 12) + ' (parte del salario fijo: L ' + mon(fijo) + ')');
     if(BN.total) nt.push('Incluye bono fijo: L ' + mon(BN.total) + ' cobrado en ' + BN.n + (BN.n === 1 ? ' quincena' : ' quincenas') + ' del período ÷ 12 = L ' + mon(BN.total / 12) + (CM.total ? '' : ' (parte del salario fijo: L ' + mon(fijo) + ')'));
+    if(DG.est.com || DG.est.bono) nt.push('Sin planilla de ' + DG.est.faltan.map(_qTxt).join(' y ') + ' (aún no se hace): ' + [DG.est.com ? 'comisión estimada L ' + mon(DG.est.com) + ' (promedio de ' + MESES[+DG.ventana.ini.slice(5) - 1] + ' a ' + MESES[+DG.ventana.fin.slice(5) - 1] + ': L ' + mon(DG.ventana.com) + ' ÷ ' + (Math.round(Math.max(1, DG.ventana.dias / 30) * 100) / 100) + ' meses = L ' + mon(DG.ventana.prom) + ' al mes)' : '', DG.est.bono ? 'bono fijo L ' + mon(DG.est.bono) + ' (igual que ' + MESES[+DG.ventana.fin.slice(5) - 1] + ')' : ''].filter(Boolean).join(' y ') + ' ÷ 12 = L ' + mon((DG.est.com + DG.est.bono) / 12));
     if(nt.length) f.notasAuto = nt;
     return f;
   }
@@ -1557,7 +1615,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     }, '💵 Crear planilla');
     var cambiaTipo = function(){ var t = w.querySelector('#pl-tipo').value, y = parseInt(w.querySelector('#pl-y').value, 10) || new Date().getFullYear();
       w.querySelector('#pl-qq').style.display = t === 'q' ? '' : 'none'; w.querySelector('#pl-anio').style.display = t === 'q' ? 'none' : '';
-      if(t !== 'q'){ var rg = rangoDecimo(y + (t === 'D13' ? '-12-D13' : '-06-D14')); w.querySelector('#pl-rg').textContent = 'Período: ' + fmt(rg.ini) + ' al ' + fmt(rg.fin) + ' · salario vigente × días ÷ 360, más las comisiones del período ÷ 12 (y el bono de quien tenga «Bono fijo» en su ficha). Proporcional a quien ingresó dentro del período.'; } };
+      if(t !== 'q'){ var rg = rangoDecimo(y + (t === 'D13' ? '-12-D13' : '-06-D14')); w.querySelector('#pl-rg').textContent = 'Período: ' + fmt(rg.ini) + ' al ' + fmt(rg.fin) + ' · salario vigente × días ÷ 360, más las comisiones del período ÷ 12 (y el bono de quien tenga «Bono fijo» en su ficha). Proporcional a quien ingresó dentro del período. El último mes, si aún no tiene planilla, lleva el promedio de comisiones de los 6 meses anteriores y el bono fijo del mes anterior.'; } };
     w.querySelector('#pl-tipo').addEventListener('change', cambiaTipo); w.querySelector('#pl-y').addEventListener('input', cambiaTipo);
   }
   function pintarPlanillas(c){
@@ -1596,6 +1654,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   function pintarPlanilla(c){
     var raiz = ui.plan.raiz, p = D[raiz].planillas[ui.plan.id];
     if(!p){ c.innerHTML = '<div class="acc" style="margin:0 0 10px"><button class="bt" data-a="pl-volver">← Planillas</button></div><div class="card" style="text-align:center;color:#667085">⏳ Abriendo la planilla…</div>'; return; }   // recién creada: llega en un momento
+    if(ui.plan.dg && esDecimo(p)) return pintarDesglose(c, raiz, p);   // (2026-12-08) 📊 Desglose mensual del 13.º / 14.º
     var ed = p.estado !== 'cerrada' && permisoRol !== 'planilla', ci = colsI(raiz, p), cd = colsD(raiz, p), filas = filasOrden(p), rs = resumenPlan(raiz, p);
     if(ed) setTimeout(function(){ sincVac(raiz, p); }, 0);   // (2026-11-30) vacaciones y permisos con goce → comentario automático
     var th = 'padding:6px 5px;background:#dce6f1;color:#1f3864;font-size:11px;border:1px solid #c5d2e3;white-space:nowrap;position:sticky;top:0';
@@ -1624,9 +1683,9 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       + '<div class="card pl-card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><div class="nm" style="font-size:17px">' + esc(p.titulo || titPlan(p)) + '</div><div class="sub">' + esc(cfg(raiz).razon) + ' · <span class="tag ' + (p.estado === 'cerrada' ? 'v' : 'n') + '">' + (p.historica ? '🗄 Histórica (cargada del Excel de RRHH)' : p.estado === 'cerrada' ? '✓ Cerrada' + (p.cerradaEn ? ' el ' + fmt(iso(new Date(p.cerradaEn))) : '') : 'Borrador: se guarda sola al escribir') + '</span></div></div>'
       + '<div class="acc" style="margin:0">' + (ed && !esDecimo(p) ? '<span class="pl-franja"><button class="bt bp" data-a="pl-nov">🧾 Novedades de la quincena</button></span>' : '') + (ed ? '<button class="bt" data-a="pl-agregar">➕ Agregar empleado</button><button class="bt" data-a="pl-refrescar">🔄 Actualizar datos de fichas</button><button class="bt bv" data-a="pl-cerrar">✓ Cerrar planilla</button>' : '')
       + (p.estado === 'cerrada' && permisoRol !== 'planilla' ? '<button class="bt" data-a="pl-reabrir">🔓 Reabrir</button>' : '')
-      + '<button class="bt" data-a="pl-excel">⬇ Excel</button><button class="bt" data-a="pl-banco">🏦 Archivo del banco</button><button class="bt" data-a="pl-comps">📄 Comprobantes (todos)</button>' + (permisoRol !== 'planilla' ? '<button class="bt" data-a="pl-correos">✉️ Enviar comprobantes</button>' : '') + '' + (ed ? '<button class="bt br" data-a="pl-borrar">🗑</button>' : '') + '</div></div>'
+      + (esDecimo(p) ? '<button class="bt bp" data-a="pl-dg">📊 Desglose mensual</button>' : '') + '<button class="bt" data-a="pl-excel">⬇ Excel</button><button class="bt" data-a="pl-banco">🏦 Archivo del banco</button><button class="bt" data-a="pl-comps">📄 Comprobantes (todos)</button>' + (permisoRol !== 'planilla' ? '<button class="bt" data-a="pl-correos">✉️ Enviar comprobantes</button>' : '') + '' + (ed ? '<button class="bt br" data-a="pl-borrar">🗑</button>' : '') + '</div></div>'
       + '<div class="kv" style="margin-top:8px"><div><span>Colaboradores</span><b>' + rs.n + '</b></div><div><span>Planilla</span><b>L ' + mon(rs.planilla) + '</b></div><div><span>Comisiones</span><b>L ' + mon(rs.com) + '</b></div><div><span>Bonos</span><b>L ' + mon(rs.bon) + '</b></div><div><span>Horas extras</span><b>L ' + mon(rs.he) + '</b></div><div><span>Total a pagar</span><b style="font-size:17px">L ' + mon(rs.neto) + '</b></div></div></div>'
-      + (esDecimo(p) ? '<div class="card sub" style="padding:8px 14px">Décimo = salario mensual vigente × días del período ÷ 360, más las comisiones cobradas en el período ÷ 12, y lo mismo con la bonificación de quien tenga «Bono fijo» marcado en su ficha (' + fmt(rangoDecimo(p.periodo).ini) + ' al ' + fmt(rangoDecimo(p.periodo).fin) + '). Si cambias los días, se recalcula solo. Si se escriben comisiones nuevas en una quincena, usa «🔄 Actualizar datos de fichas».</div>' : '<div class="card" style="padding:4px 14px">' + bloqueArchivos(p.periodo) + '</div>')
+      + (esDecimo(p) ? '<div class="card sub" style="padding:8px 14px">Décimo = salario mensual vigente × días del período ÷ 360, más las comisiones cobradas en el período ÷ 12, y lo mismo con la bonificación de quien tenga «Bono fijo» marcado en su ficha (' + fmt(rangoDecimo(p.periodo).ini) + ' al ' + fmt(rangoDecimo(p.periodo).fin) + '). Si cambias los días, se recalcula solo. Si se escriben comisiones nuevas en una quincena, usa «🔄 Actualizar datos de fichas». El mes que aún no tiene planilla (diciembre en el 13.º, junio en el 14.º) lleva el promedio de comisiones de los 6 meses anteriores y el bono fijo del mes anterior; «📊 Desglose mensual» muestra la base de cada mes.</div>' : '<div class="card" style="padding:4px 14px">' + bloqueArchivos(p.periodo) + '</div>')
       + (ed && !esDecimo(p) ? '<div class="nx-solo pl-captura">Captura manual: comisión, bonificación e ISR <span>· las celdas con borde se escriben a mano y se guardan solas</span></div>' : '')
       + '<div class="card pl-tabla" style="padding:0;overflow:auto;max-height:70vh"><table style="border-collapse:separate;border-spacing:0;width:max-content;min-width:100%">' + cab + cuerpo + '</table></div>'
       + '<div class="card"><h3 style="margin-top:0">Notas de la quincena</h3>' + (ed ? '<textarea id="pl-notas" rows="5" placeholder="1- Se pagan las horas extras de la segunda quincena de…">' + esc(p.notas || '') + '</textarea>' : '<div class="sub" style="white-space:pre-wrap;color:#1d2433">' + esc(p.notas || '—') + '</div>')
@@ -1653,6 +1712,10 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'pl-volver'){ ui.plan = null; pintar(); return; }
     if(a === 'pl-nota-x'){ var pn = raiz && D[raiz].planillas[ui.plan.id]; if(pn && pn.estado !== 'cerrada') db().ref('rrhh/' + raiz + '/planillas/' + pn.id + '/filas/' + t.getAttribute('data-e') + '/notasAuto').remove(); return; }
     if(!p) return;
+    if(a === 'pl-dg'){ ui.plan.dg = true; pintar(); window.scrollTo(0, 0); return; }   // (2026-12-08) 📊 Desglose mensual
+    if(a === 'pl-dg-volver'){ ui.plan.dg = false; pintar(); return; }
+    if(a === 'pl-dg-excel') return excelDesglose(raiz, p);
+    if(a === 'pl-dg-ver') return verDesglosePersona(raiz, p, t.getAttribute('data-e'));
     if(a === 'pl-cerrar'){ if(!confirm('¿Cerrar la ' + (p.titulo || '') + ' de ' + nomEmp(raiz) + '?\n\nYa no se podrá modificar (solo reabrir).')) return; ref.update({ estado: 'cerrada', cerradaEn: Date.now() }).then(function(){ aviso('Planilla cerrada ✓'); }); return; }
     if(a === 'pl-reabrir'){ pedirMotivo('🔓 Reabrir planilla', 'Reabrir la ' + esc(p.titulo || titPlan(p)) + ' de ' + nomEmp(raiz) + ' para corregirla.', '🔓 Reabrir', function(m){ var k = nuevoId('r_'), up = { estado: 'borrador' }; up['reaperturas/' + k] = { ts: Date.now(), motivo: m }; return ref.update(up).then(function(){ aviso('Planilla reabierta'); }); }); return; }
     if(a === 'pl-borrar'){ if(!confirm('¿Eliminar la planilla ' + (p.titulo || '') + ' de ' + nomEmp(raiz) + ' (borrador)?\n\nNo se puede deshacer.')) return; ref.remove().then(function(){ ui.plan = null; pintar(); aviso('Planilla eliminada'); }); return; }
@@ -1677,7 +1740,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         var up2 = {};
         lista(filasP).forEach(function(f){ if(sobran.indexOf(f) >= 0) return; var rf = f.raizFicha || raiz, e = D[rf].empleados[f.empId]; if(!e) return; var nf = filaDe(raiz, e, rf); up2['filas/' + f.empId + '/raizFicha'] = rf;
           ['codigo', 'nombre', 'depto', 'cargo', 'identidad', 'cuenta', 'banco', 'tipoCuenta', 'direccion', 'municipio', 'telefono', 'correo', 'salario'].forEach(function(k){ up2['filas/' + f.empId + '/' + k] = nf[k]; });
-          if(esDecimo(f)){ var nd = filaDecimo(raiz, e, rf, p.periodo); ['decimo', 'dias', 'tramos', 'salarioPromedio', 'notasAuto', 'ingreso', 'comisiones', 'comisionesQ', 'bonos', 'bonosQ'].forEach(function(k){ up2['filas/' + f.empId + '/' + k] = nd[k] === undefined ? null : nd[k]; }); return; }
+          if(esDecimo(f)){ var nd = filaDecimo(raiz, e, rf, p.periodo); ['decimo', 'dias', 'tramos', 'salarioPromedio', 'notasAuto', 'ingreso', 'comisiones', 'comisionesQ', 'bonos', 'bonosQ', 'comisionesEst', 'bonosEst'].forEach(function(k){ up2['filas/' + f.empId + '/' + k] = nd[k] === undefined ? null : nd[k]; }); return; }
           if(!f.ihssManual) up2['filas/' + f.empId + '/ihss'] = ihssDe(raiz, nf.salario);   // (2026-11-25) el IHSS escrito a mano se respeta
           if(r2(nf.salario) !== r2(f.salario)){ up2['filas/' + f.empId + '/ordinario'] = r2(nf.salario / 30 * (parseFloat(f.dias) || 0)); if(f.heHoras) up2['filas/' + f.empId + '/horasExtras'] = heMonto(raiz, nf.salario, f.heHoras); } });
         faltan.forEach(function(x){ var nf = esDecimo(p) ? filaDecimo(raiz, x.e, x.rf, p.periodo) : filaDe(raiz, x.e, x.rf);
@@ -1712,6 +1775,123 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         if(t === 'tit') cel.s.alignment = { horizontal: 'center' }; if(cel.z) cel.s.numFmt = cel.z; } }
     if(ncol - 1 > rg.e.c){ rg.e.c = ncol - 1; ws['!ref'] = X.utils.encode_range(rg); }
     ws['!merges'] = (ws['!merges'] || []).concat(tipos.map(function(x, i){ return x === 'tit' ? { s: { r: i, c: 0 }, e: { r: i, c: ncol - 1 } } : null; }).filter(Boolean));
+  }
+  // ── 📊 DESGLOSE MENSUAL del 13.º / 14.º (2026-12-08, NX-COM-0015): solo lee; una fila por colaborador con la base de cada mes y el Excel con fórmulas ──
+  function _cap(s2){ s2 = String(s2 || ''); return s2.charAt(0).toUpperCase() + s2.slice(1); }
+  function datosDesglose(raiz, p){
+    return filasOrden(p).map(function(f){ var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados[f.empId], t = totFila(raiz, f);
+      var o = { f: f, codigo: f.codigo || '', nombre: f.nombre || '', otros: r2(f.otrosIngresos), ded: r2((parseFloat(f.isr) || 0) + (parseFloat(f.otrasDed) || 0)), guardado: r2(f.decimo), neto: t.neto };
+      if(!e){ o.sinFicha = true; o.calc = o.guardado; o.ajuste = 0; return o; }
+      o.dg = desgloseDecimo(raiz, e, rf, p.periodo); o.calc = rDec(o.dg.monto); o.ajuste = r2(o.guardado - o.calc); return o; });
+  }
+  function _dgMesTxt(m){ var L = m.partes.map(function(x){ return 'Salario L ' + mon(x.salario) + ' × ' + x.dias + ' d ÷ 30 = L ' + mon(x.salario * x.dias / 30); });
+    m.q.forEach(function(q){ if(!q) return; var n = _qTxt(q.k); if(q.est) L.push(n + ': sin planilla, estimado' + (q.com ? ' · comisión L ' + mon(q.com) : '') + (q.bono ? ' · bono fijo L ' + mon(q.bono) : ''));
+      else if(q.falta) L.push(n + ': falta la planilla (comisiones no registradas)'); else { if(q.com) L.push(n + ': comisión L ' + mon(q.com)); if(q.bono) L.push(n + ': bono fijo L ' + mon(q.bono)); } });
+    return L.join('\n'); }
+  function pintarDesglose(c, raiz, p){
+    var R = datosDesglose(raiz, p), rg = rangoDecimo(p.periodo), d13 = /D13$/.test(p.periodo), ym = _ym(rg.ini), meses = [], i;
+    for(i = 0; i < 12; i++, ym = _sumMes(ym, 1)) meses.push(ym);
+    var hayAj = R.some(function(o){ return Math.abs(o.ajuste) >= 0.01; }), hayDed = R.some(function(o){ return o.ded; });
+    var th = 'padding:6px 5px;background:#dce6f1;color:#1f3864;font-size:11px;border:1px solid #c5d2e3;white-space:nowrap;position:sticky;top:0', td = 'padding:4px 6px;border:1px solid #e1e6ee;font-size:12px;white-space:nowrap;text-align:right';
+    var vt = R.filter(function(o){ return o.dg; })[0], ven = vt ? vt.dg.ventana : { ini: _sumMes(_ym(rg.fin), -6), fin: _sumMes(_ym(rg.fin), -1) };
+    var tot = { m: meses.map(function(){ return 0; }), calc: 0, otros: 0, aj: 0, ded: 0, neto: 0 };
+    var cab = '<tr><th style="' + th + '">Código</th><th class="pl-fijo" style="' + th + ';text-align:left">Nombre</th>' + meses.map(function(x){ return '<th style="' + th + '">' + _cap(MESES[+x.slice(5) - 1]) + '</th>'; }).join('')
+      + '<th style="' + th + '">Días trabajados</th><th style="' + th + ';background:#1f3864;color:#fff">' + (d13 ? 'Décimo tercer mes' : 'Décimo cuarto mes') + '</th><th style="' + th + '">Otros ingresos</th>'
+      + (hayAj ? '<th style="' + th + '">Ajuste a mano</th>' : '') + (hayDed ? '<th style="' + th + '">Deducciones</th>' : '') + '<th style="' + th + ';background:#1f3864;color:#fff">Total a pagar</th></tr>';
+    var cuerpo = R.map(function(o){
+      var celdas = meses.map(function(x, j){ var m = o.dg && o.dg.meses[j];
+        if(!m || !m.trabajado) return '<td style="' + td + ';color:#98a2b3;text-align:center" title="' + (o.sinFicha ? 'Sin ficha' : 'No trabajaba ese mes') + '">—</td>';
+        tot.m[j] += m.base;
+        return '<td style="' + td + (m.estimado ? ';background:#fff4d6' : m.falta ? ';background:#fdecec' : '') + '" title="' + esc(_dgMesTxt(m)) + '">' + (m.estimado ? '≈ ' : m.falta ? '⚠ ' : '') + mon(m.base) + '</td>'; }).join('');
+      tot.calc += o.calc; tot.otros += o.otros; tot.aj += o.ajuste; tot.ded += o.ded; tot.neto += o.neto;
+      return '<tr><td style="' + td + ';text-align:left">' + esc(o.codigo) + '</td><td class="pl-fijo" style="' + td + ';text-align:left;font-weight:700;color:#1f3864;white-space:normal;min-width:170px">'
+        + (o.dg ? '<a href="#" data-a="pl-dg-ver" data-e="' + esc(o.f.empId) + '" style="color:#1f3864">' + esc(o.nombre) + '</a>' : esc(o.nombre) + ' <span style="color:#b42318;font-weight:400">(sin ficha)</span>') + '</td>' + celdas
+        + '<td style="' + td + '">' + (o.dg ? o.dg.dias : esc(o.f.dias)) + '</td><td style="' + td + ';font-weight:800;background:#f8fafd">' + mon(o.calc) + '</td><td style="' + td + '">' + mon(o.otros) + '</td>'
+        + (hayAj ? '<td style="' + td + (Math.abs(o.ajuste) >= 0.01 ? ';background:#fdecec;font-weight:700' : '') + '" title="En la planilla dice L ' + mon(o.guardado) + '">' + mon(o.ajuste) + '</td>' : '') + (hayDed ? '<td style="' + td + '">' + mon(o.ded) + '</td>' : '')
+        + '<td style="' + td + ';font-weight:800;background:#f8fafd">' + mon(o.neto) + '</td></tr>'; }).join('');
+    cuerpo += '<tr style="background:#1f3864;color:#fff;font-weight:800"><td style="' + td + '"></td><td class="pl-fijo" style="' + td + ';color:#fff;text-align:left">TOTAL · ' + R.length + ' colaboradores</td>' + tot.m.map(function(v2){ return '<td style="' + td + ';color:#fff">' + mon(v2) + '</td>'; }).join('')
+      + '<td style="' + td + '"></td><td style="' + td + ';color:#fff">' + mon(tot.calc) + '</td><td style="' + td + ';color:#fff">' + mon(tot.otros) + '</td>' + (hayAj ? '<td style="' + td + ';color:#fff">' + mon(tot.aj) + '</td>' : '') + (hayDed ? '<td style="' + td + ';color:#fff">' + mon(tot.ded) + '</td>' : '') + '<td style="' + td + ';color:#fff">' + mon(tot.neto) + '</td></tr>';
+    var nAj = R.filter(function(o){ return Math.abs(o.ajuste) >= 0.01; }).length, ultM = MESES[+_ym(rg.fin).slice(5) - 1];
+    c.innerHTML = '<div class="acc" style="margin:0 0 10px"><button class="bt" data-a="pl-dg-volver">← Volver a la planilla</button><button class="bt bp" data-a="pl-dg-excel">⬇ Excel del desglose (con fórmulas)</button></div>'
+      + '<div class="card pl-card"><div class="nm" style="font-size:17px">📊 Desglose mensual · ' + esc(p.titulo || titPlan(p)) + '</div><div class="sub">' + esc(cfg(raiz).razon) + ' · ' + fmt(rg.ini) + ' al ' + fmt(rg.fin) + '</div>'
+      + '<div class="sub" style="margin-top:8px;color:#1d2433">Base del mes = salario × días ÷ 30 + comisiones + bono (solo de quien tiene «Bono fijo» en su ficha). ' + (d13 ? 'Décimo tercer mes' : 'Décimo cuarto mes') + ' = suma de las 12 bases ÷ 12.</div>'
+      + '<div class="sub" style="margin-top:4px">— no trabajaba ese mes · <span style="background:#fff4d6;padding:0 4px">≈ estimado</span>: ' + ultM + ' aún sin planilla (comisión = promedio de ' + MESES[+ven.ini.slice(5) - 1] + ' a ' + MESES[+ven.fin.slice(5) - 1] + '; bono fijo = el de ' + MESES[+ven.fin.slice(5) - 1] + ') · <span style="background:#fdecec;padding:0 4px">⚠ falta la planilla</span> de alguna quincena (comisiones no registradas) · toca el nombre para ver el detalle.</div></div>'
+      + (nAj ? '<div class="card" style="border-left:4px solid #b42318;padding:8px 14px"><b>⚠️ ' + nAj + (nAj === 1 ? ' colaborador' : ' colaboradores') + ':</b> el décimo guardado en la planilla no coincide con el cálculo de hoy (columna «Ajuste a mano»). Si no se cambió a mano, usa «🔄 Actualizar datos de fichas» en la planilla.</div>' : '')
+      + '<div class="card pl-tabla" style="padding:0;overflow:auto;max-height:70vh"><table style="border-collapse:separate;border-spacing:0;width:max-content;min-width:100%">' + cab + cuerpo + '</table></div>';
+  }
+  function verDesglosePersona(raiz, p, empId){
+    var o = datosDesglose(raiz, p).filter(function(x){ return x.f.empId === empId; })[0]; if(!o || !o.dg) return;
+    var td = 'padding:3px 6px;border-bottom:1px solid #e1e6ee;font-size:12px;text-align:right;white-space:nowrap', th = td + ';font-weight:800;color:#1f3864;background:#f4f7fb';
+    var filas = o.dg.meses.map(function(m){ if(!m.trabajado) return '<tr><td style="' + td + ';text-align:left">' + _cap(m.mes) + '</td><td colspan="7" style="' + td + ';text-align:center;color:#98a2b3">no trabajaba</td></tr>';
+      var q = function(n, k){ var x = m.q[n]; return !x ? '—' : x.falta && !x.est ? '⚠ falta' : (x.est ? '≈ ' : '') + mon(x[k]); };
+      return '<tr' + (m.estimado ? ' style="background:#fff4d6"' : '') + '><td style="' + td + ';text-align:left">' + _cap(m.mes) + '</td><td style="' + td + '">' + m.partes.map(function(x){ return mon(x.salario); }).join('<br>') + '</td><td style="' + td + '">' + m.partes.map(function(x){ return x.dias; }).join('<br>') + '</td><td style="' + td + '">' + mon(m.sal) + '</td><td style="' + td + '">' + q(0, 'com') + '</td><td style="' + td + '">' + q(1, 'com') + '</td><td style="' + td + '">' + mon(m.bono) + '</td><td style="' + td + ';font-weight:800">' + mon(m.base) + '</td></tr>'; }).join('');
+    var v = o.dg.ventana, sq = function(k, n){ return o.dg.meses.reduce(function(x, m){ var y = m.q[n]; return x + (y ? y[k] : 0); }, 0); };
+    var w = ventana('📊 ' + esc(o.nombre), '<div style="overflow:auto"><table style="border-collapse:collapse;width:100%"><tr><td style="' + th + ';text-align:left">Mes</td><td style="' + th + '">Salario</td><td style="' + th + '">Días</td><td style="' + th + '">Salario del mes</td><td style="' + th + '">Comisión 1–15</td><td style="' + th + '">Comisión 16–fin</td><td style="' + th + '">Bono fijo</td><td style="' + th + '">Base del mes</td></tr>' + filas
+      + '<tr><td style="' + th + ';text-align:left">Total</td><td style="' + th + '"></td><td style="' + th + '">' + o.dg.dias + '</td><td style="' + th + '">' + mon(o.dg.fijo) + '</td><td style="' + th + '">' + mon(sq('com', 0)) + '</td><td style="' + th + '">' + mon(sq('com', 1)) + '</td><td style="' + th + '">' + mon(sq('bono', 0) + sq('bono', 1)) + '</td><td style="' + th + '">' + mon(o.dg.monto * 12) + '</td></tr></table></div>'
+      + '<div class="sub" style="margin-top:8px;color:#1d2433">Suma de las bases L ' + mon(o.dg.monto * 12) + ' ÷ 12 = <b>L ' + mon(o.calc) + '</b>' + (o.otros ? ' · Otros ingresos L ' + mon(o.otros) : '') + (Math.abs(o.ajuste) >= 0.01 ? ' · <b style="color:#b42318">En la planilla dice L ' + mon(o.guardado) + '</b>' : '') + '</div>'
+      + (o.dg.est.faltan.length ? '<div class="sub" style="margin-top:4px">≈ Promedio de comisiones de ' + MESES[+v.ini.slice(5) - 1] + ' a ' + MESES[+v.fin.slice(5) - 1] + ': L ' + mon(v.com) + ' ÷ ' + (Math.round(Math.max(1, v.dias / 30) * 100) / 100) + ' meses = L ' + mon(v.prom) + ' al mes (la mitad por cada quincena sin planilla).</div>' : ''), function(w2){ w2.remove(); }, 'Listo');
+    var caja = w.querySelector('.rh-w'); if(caja) caja.style.maxWidth = '880px';
+    var canc = w.querySelector('.rh-w > div:last-child [data-x]'); if(canc) canc.style.display = 'none';
+  }
+  // Excel: hoja «Desglose» (lo mismo de la pantalla) + hoja «Detalle» (un renglón por mes y salario). Las celdas calculadas llevan fórmulas.
+  function excelDesglose(raiz, p){
+    libPlanillaXLSX().then(function(XLSX){
+      var R = datosDesglose(raiz, p), rg = rangoDecimo(p.periodo), d13 = /D13$/.test(p.periodo), ym = _ym(rg.ini), meses = [], i, U = XLSX.utils;
+      for(i = 0; i < 12; i++, ym = _sumMes(ym, 1)) meses.push(ym);
+      var hayAj = R.some(function(o){ return Math.abs(o.ajuste) >= 0.01; }), hayDed = R.some(function(o){ return o.ded; });
+      // ── Detalle ──
+      var A2 = [['Detalle de la base mensual · ' + (p.titulo || titPlan(p))], [cfg(raiz).razon], [],
+        ['Código', 'Nombre', 'Mes', 'Salario mensual', 'Días', 'Salario del mes', 'Comisión 1–15', 'Comisión 16–fin', 'Bono fijo 1–15', 'Bono fijo 16–fin', 'Base del mes', 'Nota']], t2 = ['tit', 'tit', '', 'cab'], F2 = [], REF = [];
+      R.forEach(function(o, oi){ if(!o.dg) return; var rr = { m: {}, ini: A2.length + 1 };
+        o.dg.meses.forEach(function(m){ if(!m.trabajado) return; var r1 = A2.length + 1, partes = m.partes.length ? m.partes : [{ salario: 0, dias: 0 }];
+          partes.forEach(function(pt, j){ var r = A2.length + 1, nota = [];
+            if(j === 0) m.q.forEach(function(q){ if(!q) return; if(q.est) nota.push(_qTxt(q.k) + ': sin planilla, estimado'); else if(q.falta) nota.push(_qTxt(q.k) + ': falta la planilla'); });
+            if(partes.length > 1) nota.push('Cambio de salario en el mes');
+            A2.push([o.codigo, o.nombre, _cap(m.mes) + ' ' + m.ym.slice(0, 4), r2(pt.salario), pt.dias, pt.salario * pt.dias / 30,
+              j === 0 && m.q[0] ? m.q[0].com : 0, j === 0 && m.q[1] ? m.q[1].com : 0, j === 0 && m.q[0] ? m.q[0].bono : 0, j === 0 && m.q[1] ? m.q[1].bono : 0, j === 0 ? m.base : pt.salario * pt.dias / 30, nota.join(' · ')]);
+            F2.push([r, 5, 'D' + r + '*E' + r + '/30']); F2.push([r, 10, 'SUM(F' + r + ':J' + r + ')']); });
+          rr.m[m.ym] = { a: r1, b: A2.length }; });
+        rr.fin = A2.length;
+        // celdas estimadas con fórmula: comisión = promedio de los 6 meses anteriores ÷ 2; bono fijo = el de la misma quincena del mes anterior
+        var v = o.dg.ventana, vr = Object.keys(rr.m).filter(function(k){ return k >= v.ini && k <= v.fin; }).sort(), va = vr.length ? rr.m[vr[0]].a : 0, vb = vr.length ? rr.m[vr[vr.length - 1]].b : 0, an = rr.m[v.fin];
+        o.dg.meses.forEach(function(m){ m.q.forEach(function(q, qi){ if(!q || !q.est) return; var r = rr.m[m.ym].a;
+          if(o.dg.usaC) F2.push([r, 6 + qi, va ? 'SUM(G' + va + ':H' + vb + ')/MAX(1,SUM(E' + va + ':E' + vb + ')/30)/2' : '0']);
+          if(o.dg.usaB) F2.push([r, 8 + qi, an ? (qi === 0 ? 'I' : 'J') + an.a : '0']); }); });
+        REF[oi] = rr; });
+      var w2 = U.aoa_to_sheet(A2);
+      F2.forEach(function(x){ var ad = U.encode_cell({ r: x[0] - 1, c: x[1] }), cel = w2[ad] || (w2[ad] = { t: 'n', v: 0 }); cel.f = x[2]; });
+      Object.keys(w2).forEach(function(k){ if(k[0] === '!') return; var cc = U.decode_cell(k); if(cc.r >= 4 && w2[k].t === 'n') w2[k].z = cc.c === 4 ? '0' : '#,##0.00'; });
+      w2['!cols'] = [{ wch: 10 }, { wch: 34 }, { wch: 15 }, { wch: 14 }, { wch: 7 }, { wch: 14 }, { wch: 13 }, { wch: 14 }, { wch: 13 }, { wch: 14 }, { wch: 14 }, { wch: 46 }];
+      estiloHoja(XLSX, w2, t2, 12, 99);
+      // ── Desglose ──
+      var nomD = d13 ? 'Décimo tercer mes' : 'Décimo cuarto mes', ultM = MESES[+_ym(rg.fin).slice(5) - 1];
+      var cab = ['Código', 'Nombre'].concat(meses.map(function(x){ return _cap(MESES[+x.slice(5) - 1]); }), ['Días trabajados', nomD, 'Otros ingresos'], hayAj ? ['Ajuste a mano'] : [], hayDed ? ['Deducciones'] : [], ['Total a pagar']);
+      var A = [[(p.titulo || titPlan(p)) + ' · Desglose mensual de la base'], [cfg(raiz).razon], ['Período: ' + fmt(rg.ini) + ' al ' + fmt(rg.fin) + ' · Base del mes = salario × días ÷ 30 + comisiones + bono fijo · ' + nomD + ' = suma de las 12 bases ÷ 12 · «—» = no trabajaba ese mes'],
+        ['Detalle en la hoja «Detalle». ' + _cap(ultM) + ' sin planilla: comisión estimada = promedio de los 6 meses anteriores; bono fijo = el del mes anterior.'], cab], tipos = ['tit', 'tit', '', '', 'cab'], F = [];
+      var cD = 14, cDec = 15, cOt = 16, cAj = hayAj ? 17 : -1, cDe = hayDed ? (hayAj ? 18 : 17) : -1, cTot = 17 + (hayAj ? 1 : 0) + (hayDed ? 1 : 0), L = function(c2){ return U.encode_col(c2); };
+      var r0 = A.length + 1;
+      R.forEach(function(o, oi){ var r = A.length + 1, rr = REF[oi];
+        var fila = [o.codigo, o.nombre].concat(meses.map(function(x, j){ var m = o.dg && o.dg.meses[j]; if(!m || !m.trabajado) return '—'; F.push([r, 2 + j, 'SUM(Detalle!K' + rr.m[x].a + ':K' + rr.m[x].b + ')']); return m.base; }));
+        fila.push(o.dg ? o.dg.dias : (parseFloat(o.f.dias) || 0)); if(rr) F.push([r, cD, 'SUM(Detalle!E' + rr.ini + ':E' + rr.fin + ')']);
+        fila.push(o.calc); if(o.dg) F.push([r, cDec, 'ROUND(SUM(C' + r + ':N' + r + ')/12,2)']);
+        fila.push(o.otros); if(hayAj) fila.push(o.ajuste); if(hayDed) fila.push(o.ded); fila.push(o.neto);
+        F.push([r, cTot, L(cDec) + r + '+' + L(cOt) + r + (hayAj ? '+' + L(cAj) + r : '') + (hayDed ? '-' + L(cDe) + r : '')]);
+        A.push(fila); });
+      var rf = A.length, rt = A.length + 1; tipos[A.length] = 'tot';
+      A.push(['', 'TOTAL · ' + R.length + ' colaboradores'].concat(meses.map(function(){ return 0; }), [''], [0, 0], hayAj ? [0] : [], hayDed ? [0] : [], [0]));
+      for(i = 2; i <= cTot; i++){ if(i === cD) continue; F.push([rt, i, 'SUM(' + L(i) + r0 + ':' + L(i) + rf + ')']); }
+      A.push([]); A.push(['Cálculo de NEXO (mismo método de la planilla). Las celdas con fórmula se recalculan si se cambia un dato de la hoja «Detalle».']);
+      if(hayAj) A.push(['«Ajuste a mano» = décimo guardado en la planilla − cálculo de hoy. Si no se cambió a mano, en NEXO usa «🔄 Actualizar datos de fichas».']);
+      var ws = U.aoa_to_sheet(A);
+      F.forEach(function(x){ var ad = U.encode_cell({ r: x[0] - 1, c: x[1] }), cel = ws[ad] || (ws[ad] = { t: 'n', v: 0 }); cel.t = 'n'; cel.f = x[2]; });
+      // valores guardados de las fórmulas del total (para que se vean aunque el programa no recalcule)
+      for(i = 2; i <= cTot; i++){ if(i === cD) continue; var s3 = 0; for(var rr2 = r0; rr2 <= rf; rr2++){ var cc2 = ws[U.encode_cell({ r: rr2 - 1, c: i })]; if(cc2 && cc2.t === 'n') s3 += cc2.v; } ws[U.encode_cell({ r: rt - 1, c: i })].v = r2(s3); }
+      Object.keys(ws).forEach(function(k){ if(k[0] === '!') return; var cc = U.decode_cell(k); if(cc.r >= 5 && ws[k].t === 'n') ws[k].z = cc.c === cD ? '0' : '#,##0.00'; });
+      ws['!cols'] = [{ wch: 10 }, { wch: 34 }].concat(meses.map(function(){ return { wch: 12 }; }), [{ wch: 15 }, { wch: 17 }, { wch: 14 }], hayAj ? [{ wch: 13 }] : [], hayDed ? [{ wch: 13 }] : [], [{ wch: 14 }]);
+      estiloHoja(XLSX, ws, tipos, cTot + 1, 1);
+      var wb = U.book_new(); U.book_append_sheet(wb, ws, 'Desglose'); U.book_append_sheet(wb, w2, 'Detalle');
+      XLSX.writeFile(wb, ('Desglose ' + (p.titulo || titPlan(p)) + ' ' + nomEmp(raiz)).replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_') + '.xlsx');
+    }).catch(function(er){ aviso('No se pudo exportar: ' + er.message, true); });
   }
   // Excel con el mismo orden del formato: hoja por empresa (departamentos, subtotales, total, firmas y notas) + RESUMEN
   function excelPlanilla(lst, nombre){
@@ -1932,7 +2112,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var dato = function(l, v2, xx, yy){ pdf.setFont('helvetica', 'bold'); pdf.text(l, xx, yy); var an = pdf.getTextWidth(l); pdf.setFont('helvetica', 'normal'); pdf.text(String(v2 == null || v2 === '' ? '—' : v2), xx + an + 2, yy); };
     dato('Colaborador:', f.nombre, x, y0 + 30); dato('Código:', f.codigo, 150, y0 + 30);
     dato('Puesto:', f.cargo, x, y0 + 36); dato('Departamento:', f.depto, 110, y0 + 36);
-    dato(esDecimo(f) ? 'Días en el período:' : 'Días trabajados:', f.dias + (esDecimo(f) ? ' de 360' : ''), x, y0 + 42); dato(esDecimo(f) && ((f.tramos || []).length > 1 || (parseFloat(f.comisiones) || 0) > 0 || (parseFloat(f.bonos) || 0) > 0) ? 'Salario promedio:' : 'Salario mensual:', 'L ' + mon(esDecimo(f) && f.salarioPromedio ? f.salarioPromedio : f.salario), 110, y0 + 42);
+    dato(esDecimo(f) ? 'Días en el período:' : 'Días trabajados:', f.dias + (esDecimo(f) ? ' de 360' : ''), x, y0 + 42); dato(esDecimo(f) && ((f.tramos || []).length > 1 || (parseFloat(f.comisiones) || 0) > 0 || (parseFloat(f.bonos) || 0) > 0 || (parseFloat(f.comisionesEst) || 0) > 0 || (parseFloat(f.bonosEst) || 0) > 0) ? 'Salario promedio:' : 'Salario mensual:', 'L ' + mon(esDecimo(f) && f.salarioPromedio ? f.salarioPromedio : f.salario), 110, y0 + 42);
     var ing = colsI(raiz, f).filter(function(k){ return k !== 'dias' && (parseFloat(f[k]) || 0) !== 0; }), ded = colsD(raiz, f).filter(function(k){ return (parseFloat(f[k]) || 0) !== 0; });
     var heL = f.heHoras && (parseFloat(f.horasExtras) || 0) ? HE_REC.filter(function(r){ return (parseFloat(f.heHoras[r[0]]) || 0) > 0; }) : [];
     var yy = y0 + 51; pdf.setFillColor(220, 230, 241); pdf.rect(x, yy - 4.5, 92, 6.5, 'F'); pdf.rect(110, yy - 4.5, 92, 6.5, 'F');
