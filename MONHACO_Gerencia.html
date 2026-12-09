@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='49519ee1efab';
+  var APP_VERSION='5754e5be35db';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -18965,7 +18965,7 @@ window._nxExcelConLogo = function(wbX, archivo){
     document.body.appendChild(d);
   }
   // ── Gerencia publica las vacaciones (lee rrhh/<raíz>/acciones y colaboradores) ──
-  var VAC = { montasa: {}, monhaco: {} }, sincT = null;
+  var VAC = { montasa: {}, monhaco: {}, monhagro: {} }, sincT = null;   // (2026-12-09, Miguel) + MONHAGRO, igual que MT y MH
   function regreso(h){ var d = new Date(h + 'T00:00:00'); d.setDate(d.getDate() + 1); if(d.getDay() === 0) d.setDate(d.getDate() + 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
   function sincVacaciones(){
     if(rol() !== 'gerencia' || !listo) return;
@@ -18976,17 +18976,17 @@ window._nxExcelConLogo = function(wbX, archivo){
         quiero['vac_' + a.id] = { emp: emp, rf: rf, tipo: 'vac', desde: a.desde, hasta: a.hasta, regresa: rg }; }); });
     var up = {}, n = 0;
     Object.keys(quiero).forEach(function(k){ var a = AUS[k] || {}, q = quiero[k]; if(['emp', 'rf', 'desde', 'hasta', 'regresa'].some(function(f){ return a[f] !== q[f]; })){ up[k] = q; n++; } });
-    Object.keys(AUS).forEach(function(k){ var a = AUS[k]; if(/^vac_/.test(k) && a && (a.rf === 'montasa' || a.rf === 'monhaco') && !quiero[k] && VAC[a.rf].acciones){ up[k] = null; n++; } });
+    Object.keys(AUS).forEach(function(k){ var a = AUS[k]; if(/^vac_/.test(k) && a && (a.rf === 'montasa' || a.rf === 'monhaco' || a.rf === 'monhagro') && !quiero[k] && VAC[a.rf].acciones){ up[k] = null; n++; } });
     if(n) db().ref('rrhh/ausencias').update(up).catch(function(e){ console.warn('ausencias vac', e && e.code); });
   }
   function escuchar(){
     if(!db() || !db().ref){ setTimeout(escuchar, 1500); return; }
     db().ref('rrhh/ausencias').on('value', function(s){ AUS = s.val() || {}; listo = true; recalcular(); clearTimeout(sincT); sincT = setTimeout(sincVacaciones, 3000); }, function(){ });
-    ['montasa', 'monhaco'].forEach(function(r){
+    ['montasa', 'monhaco', 'monhagro'].forEach(function(r){   // (2026-12-09) + el personal de MONHAGRO
       db().ref(r + '/rrhh/plantilla').on('value', function(s){ var v = s.val() || {}; Object.keys(v).forEach(function(k){ if(v[k]) PL[k] = v[k]; }); recalcular(); }, function(){});
     });
     var vigilar = function(){ if(rol() !== 'gerencia') return;
-      ['montasa', 'monhaco'].forEach(function(rf){ ['acciones', 'colaboradores'].forEach(function(k){
+      ['montasa', 'monhaco', 'monhagro'].forEach(function(rf){ ['acciones', 'colaboradores'].forEach(function(k){
         db().ref('rrhh/' + rf + '/' + k).on('value', function(s){ VAC[rf][k] = s.val() || {}; clearTimeout(sincT); sincT = setTimeout(sincVacaciones, 3000); }, function(){}); }); }); };
     if(rol()) vigilar(); else document.addEventListener('nx-acceso', function una(){ document.removeEventListener('nx-acceso', una); vigilar(); });
   }

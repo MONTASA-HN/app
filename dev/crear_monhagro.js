@@ -111,7 +111,7 @@ const G_REGLAS = [
   ["var EMP = R === 'monhaco' ? 'MONHACO' : 'MT RENTAL';", "var EMP = R === 'monhagro' ? 'MONHAGRO' : R === 'monhaco' ? 'MONHACO' : 'MT RENTAL';", 2, 'nombre de la empresa'],
   // (2026-12-04) _eqNombreEmp ya trae MONHAGRO en la de MONHACO (traslado a las tres empresas): no hace falta regla
   // ── las vacaciones las publican Gerencia MT y MONHACO; aquí solo se leen ──
-  ["    if(rol() !== 'gerencia' || !listo) return;\n    var quiero = {}, h = hoy();", "    return;   // MONHAGRO: las publican Gerencia MT y MONHACO\n    var quiero = {}, h = hoy();", 1, 'vacaciones'],
+  // (2026-12-09, Miguel: «igual que MT y MH») las vacaciones ya no se apagan aquí: esta app también publica las de las tres empresas
   // ── selector de empresa: MONHAGRO activa ──
   [/<span style="display:inline-flex;align-items:center;color:#c0392b;background:#fbeae8;([^"]*)">MONHACO<\/span>\s*<a href="MTRENTAL_Gerencia\.html" style="([^"]*)">MT RENTAL<\/a>\s*<a href="MONHAGRO_Gerencia\.html" style="[^"]*">MONHAGRO<\/a><!-- \(2026-12-04\) MONHAGRO activa -->/,
    '<span style="display:inline-flex;align-items:center;color:#1e7a3c;background:#e3f4e8;$1;border-color:#1e7a3c">MONHAGRO</span>\n    <a href="MTRENTAL_Gerencia.html" style="$2">MT RENTAL</a>\n    <a href="MONHACO_Gerencia.html" style="$2">MONHACO</a>', 1, 'selector de empresa'],
@@ -135,7 +135,7 @@ const G_REGLAS = [
   ['const _TAB_CORTINAS = true;', 'const _TAB_CORTINAS = false;   // MONHAGRO: sin cortinas', 1, 'cortinas'],
 ];
 // «monhaco» que quedan en la copia: cada uno revisado a mano (node dev/crear_monhagro.js --sobrantes los lista). Si cambia, revisar de nuevo.
-const G_SOBRAN = 182;   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad; +2: traslado de equipos a las tres; +4: lista de clientes de MONHACO)
+const G_SOBRAN = 180;   // (09/12) -2: comentarios de Administración escondida y de las vacaciones apagadas   // revisados a mano el 04/12 (+1: lista de las tres empresas en la productividad; +2: traslado de equipos a las tres; +4: lista de clientes de MONHACO)
 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');
@@ -148,8 +148,16 @@ function crearGerencia() {
   // Los botones escondidos llevan display:none en el propio botón: así tampoco salen en el menú ☰ (que copia los visibles).
   const NAV = ['reportes', 'mapa', 'combustible'].map(t => ['<button class="nav-btn" onclick="showTab(\'' + t + '\',this)">',
     '<button class="nav-btn" style="display:none" onclick="showTab(\'' + t + '\',this)">', 1, 'esconder ' + t]);
-  NAV.push(["      b.addEventListener('click', abrir);\n      nav.appendChild(b);",
-    "      b.style.display = 'none';   // MONHAGRO: sin Administración (Personal y Accesos están en Gerencia MT y MONHACO; RRHH en Nexo RRHH)\n      b.addEventListener('click', abrir);\n      nav.appendChild(b);", 1, 'esconder Administración']);
+  // (2026-12-09, Miguel, NX-COM-0016) Administración SÍ se muestra en MONHAGRO: Personal (Empleados, Vacaciones y AP) y Caja chica, con los
+  // datos de MONHAGRO (rrhh/<raíz>/… y finanzas/<raíz>/…). Sin «📱 Accesos» ni «🕒 Historial de entradas» (Miguel: «los accesos los otorgo
+  // desde MT Rental»): sin esas pestañas y sin el aviso de accesos pendientes.
+  NAV.push(['<button data-v="tel">📱 Accesos</button><button data-v="ent">🕒 Historial de entradas</button>', '', 1, 'Administración sin Accesos ni Historial de entradas']);
+  NAV.push(["    var n = pendientesAcc().length;\n    var el = document.getElementById('acc-aviso');",
+    "    var n = 0;   // MONHAGRO: los accesos se aprueban en Gerencia MT Rental (Miguel 09/12)\n    var el = document.getElementById('acc-aviso');", 1, 'sin aviso de accesos pendientes']);
+  // AP de MONHAGRO (Miguel 09/12): se firman en el teléfono de Gerencia (jefe y colaborador ahí mismo; RRHH en NEXO RRHH), sin la firma
+  // en el teléfono del colaborador que tienen MT y MH (NX-COM-0013).
+  NAV.push(["  function flujoColab(emp, c){ if(MODO !== 'ger') return false;",
+    "  function flujoColab(emp, c){ return false;   // MONHAGRO (Miguel 09/12): firman en el teléfono de Gerencia\n    if(MODO !== 'ger') return false;", 1, 'AP: firmas en el teléfono de Gerencia']);
   // (04/12, Miguel: «sí, muéstralo también en MONHAGRO») ya no se esconde «🔁 Trasladar» (antes un <style id="nx-monhagro"> lo tapaba):
   // desde MONHAGRO se traslada a MT Rental o MONHACO.
   // Solo los tipos que Miguel pidió (04/12): Mantenimiento = preventivo y correctivo; Logística = entrega, retiro y apoyo mantenimiento.
@@ -230,7 +238,7 @@ const T_REGLAS = [
    + "      : RAIZ === 'monhaco' ? function(p){ return es(p, 'mot') || es(p, 'tec') || es(p, 'jefe'); }", 1, 'motoristas'],
   ["(RAIZ === 'monhaco' ? window._nxLista('op').concat(window._nxLista('mot'))", "(RAIZ === 'monhaco' || RAIZ === 'monhagro' ? window._nxLista('op').concat(window._nxLista('mot'))", 1, 'lista de logística'],
   ["var emp = RAIZ === 'monhaco' ? 'MONHACO' : 'MT Rental';", "var emp = 'MONHAGRO';", 1, 'empresa del técnico'],
-  ["    if(rol() !== 'gerencia' || !listo) return;\n    var quiero = {}, h = hoy();", "    return;   // MONHAGRO: las publican Gerencia MT y MONHACO\n    var quiero = {}, h = hoy();", 1, 'vacaciones'],
+  // (2026-12-09, Miguel: «igual que MT y MH») las vacaciones ya no se apagan aquí: esta app también publica las de las tres empresas
   // textos
   ['<title>Técnicos — MONHACO</title>', '<title>Técnicos — MONHAGRO</title>', 1, 'título'],
   ['href="/app/manifest_monhaco_tec.json"', 'href="/app/manifest_monhagro_tec.json"', 1, 'manifiesto'],
@@ -247,7 +255,7 @@ const T_REGLAS = [
   ["'nx_rc_cli'", "'nx_rc_cli_mg'", 2, 'copia de la lista de clientes en el teléfono (aparte de la de MONHACO)'],
   ["CLI = ['MONHACO (USO INTERNO)']", "CLI = ['MONHAGRO (USO INTERNO)']", 1, 'cliente interno (cobros, escondido)'],
 ];
-const T_SOBRAN = 103;   // revisados a mano el 04/12 (node dev/crear_monhagro.js --sobrantes; +1 lista de clientes de MONHACO, -1 cliente interno de cobros)
+const T_SOBRAN = 102;   // (09/12) -1: comentario de las vacaciones apagadas   // revisados a mano el 04/12 (node dev/crear_monhagro.js --sobrantes; +1 lista de clientes de MONHACO, -1 cliente interno de cobros)
 function crearTecnicos() {
   let s = fs.readFileSync('MONHACO_Tecnicos.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
@@ -294,7 +302,7 @@ const L_REGLAS = [
   ["'nx_rc_cli'", "'nx_rc_cli_mg'", 4, 'clientes del reporte de cobro'],
   ["'nx_rc_tec'", "'nx_rc_tec_mg'", 2, 'técnicos del reporte de cobro'],
   // ── las vacaciones las publican Gerencia MT y MONHACO ──
-  ["    if(rol() !== 'gerencia' || !listo) return;\n    var quiero = {}, h = hoy();", "    return;   // MONHAGRO: las publican Gerencia MT y MONHACO\n    var quiero = {}, h = hoy();", 1, 'vacaciones'],
+  // (2026-12-09, Miguel: «igual que MT y MH») las vacaciones ya no se apagan aquí: esta app también publica las de las tres empresas
   // ── textos ──
   ['<title>Nexo Logística MH</title>', '<title>Nexo Logística MG</title>', 1, 'título'],
   ['<link rel="manifest" href="/app/manifest_monhaco_log.json">', '<link rel="manifest" href="/app/manifest_monhagro_log.json">', 1, 'manifiesto'],
@@ -307,7 +315,7 @@ const L_REGLAS = [
   //    monhagro/clientesLista no existe). ──
   ["'monhagro/clientesLista'", "'monhaco/clientesLista'", 2, 'lista de clientes de MT y MONHACO'],
 ];
-const L_SOBRAN = 51;   // fuera de la cápsula, revisados a mano el 04/12: comentarios, clientes por omisión del RC (sin uso), RRHH de MT y MONHACO y (+2) la lista de clientes de MONHACO
+const L_SOBRAN = 50;   // (09/12) -1: comentario de las vacaciones apagadas   // fuera de la cápsula, revisados a mano el 04/12: comentarios, clientes por omisión del RC (sin uso), RRHH de MT y MONHACO y (+2) la lista de clientes de MONHACO
 function crearLogistica() {
   let s = fs.readFileSync('MONHACO_Logistica.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
