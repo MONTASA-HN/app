@@ -519,3 +519,29 @@ El propietario confirmó que RRHH necesita ver y exportar el desglose de la **ba
 2. Cada mes debe mostrar la base usada por el cálculo vigente de NEXO: salario correspondiente, comisiones y bonos fijos cuando ya apliquen. Usa el cálculo y las fuentes que ya utiliza NEXO, incluidos los tramos por vigencia salarial y las planillas Excel cargadas cuando correspondan. No uses el neto pagado como base. Distingue un mes con monto cero de un mes o quincena con información faltante o todavía sin registrar. Evita duplicar importes cuando una misma quincena aparece en más de una fuente. Si el cálculo vigente no permite respaldar un mes con precisión, identifica el dato faltante sin inventar montos.
 3. Exporta la misma tabla a **Excel (.xlsx)**. Las celdas calculadas deben llevar **fórmulas reales**, con referencias a los datos de respaldo en el mismo libro, para que el licenciado pueda revisarlas y recalcular. Si hace falta, agrega una hoja visible de detalle con los tramos de salario, días y componentes mensuales. Conserva el método, el redondeo y los días trabajados que usa NEXO; evita aplicar la proporcionalidad dos veces. Si existe un ajuste manual en el flujo actual, identifica su origen y mantén la concordancia entre el importe visible en NEXO y el exportado.
 4. Prueba con datos ficticios un año completo, ingreso a mitad de un mes, cambio salarial, comisiones o bono fijo y una quincena faltante. Abre el Excel, comprueba que las fórmulas estén realmente en las celdas y que el resultado coincida al centavo con NEXO para los casos completos. Mantén los permisos de RRHH y presenta el resultado al propietario antes de publicar.
+
+### NX-COM-0016
+
+- **Fecha y hora:** 2026-12-09T08:21:26-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Urgente — Administración en Gerencia MONHAGRO.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Urgente
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONHAGRO_Gerencia.html`, con referencia a Administración en Gerencia MT y MH y a la integración vigente con NEXO RRHH.
+- **Requiere autorización del propietario:** Sí, antes de publicar o modificar datos reales.
+
+**Contenido**
+
+El propietario necesita con urgencia habilitar **Administración** en la app de **Gerencia MONHAGRO**, con acceso claro a estos tres submódulos: **Vacaciones**, **Acciones de personal** y **Caja chica**. Prioriza esta tarea y confirma qué está funcionando y qué falta para que pueda usarla.
+
+El código de la app ya contiene secciones de Administración, Vacaciones, Acciones de personal y Caja chica. Revisa primero por qué podrían no estar disponibles o completas desde la navegación y los permisos de Gerencia MONHAGRO. Reutiliza las secciones existentes y los flujos aprobados de Gerencia MT y MH; evita crear módulos duplicados.
+
+- **Vacaciones:** consulta saldos e historial y usa el flujo vigente para registrar vacaciones del personal de MONHAGRO. Verifica que las acciones se reflejen en NEXO RRHH dentro de la misma empresa cuando corresponda.
+- **Acciones de personal:** permite crear y consultar acciones de MONHAGRO con el flujo vigente. La habilitación de este submódulo no amplía a MONHAGRO el flujo de firma remota acotado a MT y MH en NX-COM-0013.
+- **Caja chica:** habilita el flujo que la app ya utiliza para registrar y consultar movimientos y comprobantes de la caja propia de MONHAGRO.
+
+Verifica con datos ficticios que una cuenta de Gerencia autorizada pueda abrir los tres submódulos y completar sus operaciones habituales. Comprueba que las lecturas, escrituras, saldos, historial y comprobantes correspondan a MONHAGRO, y que los accesos y datos de MT y MH se conserven. Si algún acceso o configuración de MONHAGRO requiere una decisión del propietario, indícasela de inmediato. Muestra el resultado antes de publicar.
