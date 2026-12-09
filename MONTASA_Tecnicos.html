@@ -354,7 +354,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='485dc5fafbbc';
+  var APP_VERSION='839947f30bce';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -6756,7 +6756,7 @@ function guardarRevision(){
     id: uid(), correlativo, estado: 'En proceso', ubicacion: 'campo',
     tecnicos: [tec1, tec2].filter(Boolean), clienteOrden: cliente,
     notas: '', fecha, horaIni, horaFin: '', fechaInicio: fecha+'T'+horaIni, fechaFin: '',
-    placa: '', tipoVehiculo: '', cilindraje: '', capacidad: '',
+    placa: '', tipoVehiculo: '', cilindraje: '', capacidad: '', capacidadPasajeros: '',
     completado: false
   };
   DB.revisiones.push(entry);
@@ -6818,7 +6818,7 @@ function renderRevisiones(){
           <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Placa</span><span style="font-weight:600">${_x(r.placa||'—')}</span></div>
           <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Tipo de vehículo</span><span style="font-weight:600">${r.tipoVehiculo||'—'}</span></div>
           <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Cilindraje</span><span style="font-weight:600">${(r.cilindraje ? Number(r.cilindraje).toLocaleString('es-HN') + ' cc' : '—')}</span></div>
-          <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Capacidad</span><span style="font-weight:600">${(r.capacidad ? Number(r.capacidad).toLocaleString('es-HN') + ' kg' : '—')}</span></div>
+          <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">${_rvCapTxt(r)[0]}</span><span style="font-weight:600">${_rvCapTxt(r)[1]}</span></div>
           <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Largo × Ancho × Alto</span><span style="font-weight:600">${r.largo||'—'} × ${r.ancho||'—'} × ${r.alto||'—'} mts</span></div>
           <div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Dist. eje 1-2</span><span style="font-weight:600">${r.ejeUnoDos?r.ejeUnoDos+' mts':'—'}</span></div>
           ${r.ejeDosTres?`<div><span style="color:var(--text3);display:block;font-size:10px;text-transform:uppercase;letter-spacing:0.5px">Dist. eje 2-3</span><span style="font-weight:600">${r.ejeDosTres} mts</span></div>`:''}
@@ -6847,13 +6847,15 @@ function renderRevisiones(){
       card += `<div class="form-group"><label>Hora final</label><input type="time" value="${r.horaFin||''}" onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','horaFin',this.value)" oninput="event.stopPropagation()"></div>`;
       card += `<div class="form-group"><label>Placa del vehículo</label><input value="${_x(r.placa||'')}" placeholder="Ej: PBM-1234" onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','placa',this.value)" oninput="event.stopPropagation()"></div>`;
       card += `<div class="form-group"><label>Tipo de vehículo</label>
-        <select onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','tipoVehiculo',this.value)">
+        <select onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','tipoVehiculo',this.value);_rvCapCambia('${_idS(r.id)}',this.value)">
           <option value="">— Seleccionar —</option>
           ${['Microbus','Bus','Camion no articulado','Cabezal','Cisterna','Contenedor','Remolque'].map(v=>`<option ${r.tipoVehiculo===v?'selected':''}>${v}</option>`).join('')}
         </select></div>`;
       card += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;font-size:13px">`;
       card += `<div class="form-group"><label>Cilindraje (cc)</label><input type="number" inputmode="numeric" min="0" step="1" value="${_x(r.cilindraje||'')}" placeholder="Ej: 2400" onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','cilindraje',this.value.trim())" oninput="event.stopPropagation()"></div>`;
-      card += `<div class="form-group"><label>Capacidad (kg)</label><input type="number" inputmode="numeric" min="0" step="1" value="${_x(r.capacidad||'')}" placeholder="Ej: 10000" onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','capacidad',this.value.trim())" oninput="event.stopPropagation()"></div>`;
+      const _rvPas = _rvEsPasajeros(r.tipoVehiculo);   // (2026-12-09) Microbus y Bus: capacidad de pasajeros
+      card += `<div class="form-group" id="rvcap-pas-${_x(r.id)}"${_rvPas ? '' : ' style="display:none"'}><label>Capacidad de pasajeros</label><input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="3" value="${_x(r.capacidadPasajeros||'')}" placeholder="Ej: 30" onchange="event.stopPropagation();this.value=this.value.replace(/[^0-9]/g,'').replace(/^0+(?=[0-9])/,'');actualizarRevision('${_idS(r.id)}','capacidadPasajeros',this.value)" oninput="event.stopPropagation();this.value=this.value.replace(/[^0-9]/g,'')"></div>`;
+      card += `<div class="form-group" id="rvcap-kg-${_x(r.id)}"${_rvPas ? ' style="display:none"' : ''}><label>Capacidad (kg)</label><input type="number" inputmode="numeric" min="0" step="1" value="${_x(r.capacidad||'')}" placeholder="Ej: 10000" onchange="event.stopPropagation();actualizarRevision('${_idS(r.id)}','capacidad',this.value.trim())" oninput="event.stopPropagation()"></div>`;
       card += `</div>`;
       card += `<div style="font-size:12px;font-weight:700;color:#2d6a9f;margin:10px 0 6px;text-transform:uppercase;letter-spacing:0.5px">📏 Dimensiones (mts)</div>`;
       card += `<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px 16px;font-size:13px;margin-bottom:12px">`;
@@ -6915,7 +6917,7 @@ function finalizarRevision(id){
   if(!r.placa) faltantes.push('Placa del vehículo');
   if(!r.tipoVehiculo) faltantes.push('Tipo de vehículo');
   if(!r.cilindraje) faltantes.push('Cilindraje (cc)');
-  if(!r.capacidad) faltantes.push('Capacidad (kg)');
+  if(_rvEsPasajeros(r.tipoVehiculo)){ if(!(parseInt(r.capacidadPasajeros, 10) > 0)) faltantes.push('Capacidad de pasajeros'); } else if(!r.capacidad) faltantes.push('Capacidad (kg)');
   if(!r.notas) faltantes.push('Descripción / Notas');
   if(!r.largo) faltantes.push('Largo (mts)');
   if(!r.ancho) faltantes.push('Ancho (mts)');
@@ -7183,6 +7185,11 @@ function finalizarEvaluacion(id){
   renderHistorial();
   toast('Evaluación ' + (v.correlativo||'') + ' finalizada ✓');
 }
+// (2026-12-09) Revisión físico-técnica: Microbus y Bus llevan «Capacidad de pasajeros» (enteros) en lugar de «Capacidad (kg)».
+// Las revisiones viejas de bus que ya tenían kg y no tienen pasajeros siguen mostrando sus kg.
+function _rvEsPasajeros(t){ return t === 'Microbus' || t === 'Bus'; }
+function _rvCapTxt(o){ return _rvEsPasajeros(o.tipoVehiculo) && (o.capacidadPasajeros || !o.capacidad) ? ['Capacidad de pasajeros', o.capacidadPasajeros ? Number(o.capacidadPasajeros).toLocaleString('es-HN') + ' pasajeros' : '—'] : ['Capacidad', (o.capacidad ? Number(o.capacidad).toLocaleString('es-HN') + ' kg' : '—')]; }
+function _rvCapCambia(id, t){ var p = _rvEsPasajeros(t), a = document.getElementById('rvcap-kg-' + id), b = document.getElementById('rvcap-pas-' + id); if(a) a.style.display = p ? 'none' : ''; if(b) b.style.display = p ? '' : 'none'; }
 function actualizarRevision(id, campo, valor){
   const r = (DB.revisiones||[]).find(x=>x.id===id);
   if(!r) return;
