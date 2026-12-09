@@ -241,7 +241,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='469758d51694';
+  var APP_VERSION='6fd5175a37f6';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -3325,6 +3325,16 @@ try{ document.getElementById('hdr-logo').src = _LOGO_MONTASA_B64; }catch(e){}
 //   codigo, anterior}}}. Va APARTE de la toma mensual (la hoja mensual y su PDF siguen iguales).
 // · Gerencia: eliminar una toma completa (mes), la de un cliente en un mes, una lectura suelta o una toma parcial. Si la ficha del
 //   equipo tenía ese horómetro, regresa a la lectura anterior válida (otra toma mensual o parcial). Supervisión: solo consulta.
+// · (2026-12-09, NX-COM-0017, decisiones de Miguel) «Tomas parciales» se llaman ahora «TOMAS SEMANALES» (mismo lugar en la base y
+//   mismo formato; las de antes cuentan como semanales). Cada toma lleva la FECHA REAL DE LECTURA (una para toda la toma; hoy o un día
+//   anterior) además de la hora en que se guardó. Diferencial de cada equipo = lectura − su TOMA SEMANAL ANTERIOR: la de la semana
+//   (lunes a domingo) más reciente ANTES de la semana de la lectura que tenga ese equipo y, dentro de esa semana, la PRIMERA (por fecha
+//   de lectura). Sin ninguna → «Sin toma anterior». Las tomas de antes no tienen fecha de lectura: se usa la de registro (y se dice).
+//   La referencia, la ficha y el diferencial quedan guardados en cada lectura (ref, ficha, dif); las de antes se calculan igual al verlas.
+//   Ficha: la lectura semanal solo la SUBE; si la ficha ya tiene un horómetro mayor (p. ej. una orden técnica posterior), se guarda la toma
+//   sin preguntar y la ficha se queda como está (se revisa dentro de una transacción, con lo que tiene la base en ese momento). Si la
+//   lectura BAJA frente a su toma semanal anterior, se pregunta como antes (¿cambio de reloj?) y, si se confirma, la ficha toma esa lectura
+//   (con la regla de siempre: solo Gerencia o Supervisión bajan un horómetro de ficha).
 (function(){
   var GER = /Gerencia\.html$/i.test(location.pathname);
   window._horParc = window._horParc || {};
@@ -3336,11 +3346,61 @@ try{ document.getElementById('hdr-logo').src = _LOGO_MONTASA_B64; }catch(e){}
     if(!db()) return setTimeout(escuchar, 1500);
     db().ref('monhaco/horometrosParciales').on('value', function(s){ window._horParc = s.val() || {}; repintar(); }, function(){});
   })();
-  function parciales(){ var v = window._horParc || {}; return Object.keys(v).map(function(k){ return v[k]; }).filter(function(p){ return p && p.id && p.lecturas; }).sort(function(a, b){ return (b.ts || 0) - (a.ts || 0); }); }
+  // (2026-12-09) de la más reciente a la más vieja por FECHA DE LECTURA (luego por hora de guardado)
+  function parciales(){ var v = window._horParc || {}; return Object.keys(v).map(function(k){ return v[k]; }).filter(function(p){ return p && p.id && p.lecturas; }).sort(function(a, b){ var fa = fechaDe(a), fb = fechaDe(b); return fa !== fb ? (fa < fb ? 1 : -1) : (b.ts || 0) - (a.ts || 0); }); }
   function num(x){ var n = parseFloat(x); return isNaN(n) ? null : n; }
   function fmt(n){ return Number(n).toLocaleString('en-US'); }
   function fechaHora(ts){ var d = new Date(ts); return _horFechaTs(ts) + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
   function conPlazo(p){ return Promise.race([p, new Promise(function(_, no){ setTimeout(function(){ no(new Error('sin respuesta de la base (¿sin señal?)')); }, 20000); })]); }
+
+  // ── (2026-12-09) Semanas: fecha de lectura, lunes de su semana y toma semanal anterior de cada equipo ──
+  function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function hoyISO(){ return iso(new Date()); }
+  function dma(f){ var m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? m[3] + '/' + m[2] + '/' + m[1] : '—'; }
+  function fechaDe(p){ return /^\d{4}-\d{2}-\d{2}$/.test(String(p.fechaLectura || '')) ? p.fechaLectura : iso(new Date(p.ts || 0)); }
+  function soloRegistro(p){ return !/^\d{4}-\d{2}-\d{2}$/.test(String(p.fechaLectura || '')); }
+  function lunes(f){ var m = String(f).match(/^(\d{4})-(\d{2})-(\d{2})/); if(!m) return ''; var d = new Date(+m[1], +m[2] - 1, +m[3]); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return iso(d); }
+  // La semana más reciente ANTES de la semana de «fecha» con lectura de ese equipo; de esa semana, la primera (fecha de lectura, luego hora)
+  function refSemanal(eqId, fecha, excluirId){
+    var sem = lunes(fecha), mejor = null;
+    parciales().forEach(function(p){
+      if(p.id === excluirId) return;
+      var l = p.lecturas[eqId]; if(!l || num(l.lectura) == null) return;
+      var f = fechaDe(p), s = lunes(f); if(!s || s >= sem) return;
+      var c = { lectura: num(l.lectura), fecha: f, semana: s, toma: p.id, ts: p.ts || 0, registro: soloRegistro(p) };
+      if(!mejor || c.semana > mejor.semana || (c.semana === mejor.semana && (c.fecha < mejor.fecha || (c.fecha === mejor.fecha && c.ts < mejor.ts)))) mejor = c;
+    });
+    return mejor;
+  }
+  function refGuardada(r){ if(!r) return null; var o = { lectura: r.lectura, fecha: r.fecha, toma: r.toma }; if(r.registro) o.registro = true; return o; }
+  // Referencia y diferencial de una lectura ya guardada: lo guardado (tomas nuevas) o calculado igual (tomas de antes)
+  function refDe(p, eqId){ var l = p.lecturas[eqId] || {}; if(l.hasOwnProperty('ref')) return l.ref || null; return refGuardada(refSemanal(eqId, fechaDe(p), p.id)); }
+  function refTxt(r){ return r ? fmt(r.lectura) + ' <span style="color:#888;font-weight:400">(' + dma(r.fecha) + (r.registro ? ', registro' : '') + ')</span>' : '<span style="color:#888">Sin toma anterior</span>'; }
+  // Ficha: la lectura semanal solo la sube (bajar solo si se confirmó cambio de reloj). Dentro de una transacción → 'subio' | 'quedo' | 'nada'
+  var EQ_BASE = 'monhaco/equipos';
+  function fichaSemanal(k, eq, n, bajar){
+    var res = 'nada';
+    return db().ref(EQ_BASE + '/' + k).transaction(function(cur){
+      if(cur === null) return null;                       // aún sin dato: Firebase la repite con el valor real del servidor
+      if(!cur || cur.id !== eq.id){ res = 'nada'; return; }
+      var a = num(cur.horometro);
+      if(a != null && (n === a || (n < a && !bajar))){ res = 'quedo'; return; }   // la ficha ya tiene ese o uno mayor: no se toca
+      var ant = { horometro: cur.horometro, kilometraje: cur.kilometraje }; cur.horometro = String(n);
+      if(typeof window._nxNoBajar === 'function') window._nxNoBajar(cur, ant);     // bajar: solo Gerencia o Supervisión (regla de siempre)
+      if(String(cur.horometro) !== String(n)){ res = 'quedo'; return; }
+      res = 'subio'; return cur;
+    }).then(function(r){ var v = r && r.snapshot && r.snapshot.val(); if(!v || v.id !== eq.id) return 'nada'; if(res === 'subio' && r.committed){ eq.horometro = String(n); return 'subio'; } return res === 'nada' ? 'nada' : 'quedo'; });
+  }
+  // lista = [{ eq, n, bajar }] → { subio, quedo, error }
+  function fichasSemanales(lista){
+    lista = lista.filter(function(x){ return x.eq && !x.eq._eqManual; });
+    if(HOR_PRUEBA || !db() || !lista.length) return Promise.resolve({ subio: 0, quedo: 0, error: 0 });
+    return db().ref(EQ_BASE).once('value').then(function(sn){
+      var v = sn.val() || {}, ks = Object.keys(v), idx = {};
+      ks.forEach(function(k){ if(v[k] && v[k].id && idx[v[k].id] === undefined) idx[v[k].id] = k; });
+      return Promise.all(lista.map(function(x){ return idx[x.eq.id] === undefined ? 'nada' : fichaSemanal(idx[x.eq.id], x.eq, x.n, x.bajar).catch(function(){ return 'error'; }); }));
+    }).then(function(rs){ var c = function(t){ return rs.filter(function(r){ return r === t; }).length; }; return { subio: c('subio'), quedo: c('quedo'), error: c('error') }; });
+  }
 
   // ── Ficha: regresar a la lectura anterior válida cuando se borra la que tenía ──
   function ultimaValida(eqId, excluir){
@@ -3421,79 +3481,111 @@ try{ document.getElementById('hdr-logo').src = _LOGO_MONTASA_B64; }catch(e){}
       conPlazo(db().ref('monhaco/horometrosParciales/' + id).remove()).then(function(){
         delete window._horParc[id];
         return revertir(items);
-      }).then(fin('Toma parcial de ' + p.cliente + ' (' + fechaHora(p.ts) + ') eliminada')).catch(error);
-    }, '🗑 Eliminar la toma parcial de ' + p.cliente + ' del ' + fechaHora(p.ts), 'Ingresa tu PIN para eliminar la toma parcial');
+      }).then(fin('Toma semanal de ' + p.cliente + ' (' + (soloRegistro(p) ? fechaHora(p.ts) : dma(p.fechaLectura)) + ') eliminada')).catch(error);
+    }, '🗑 Eliminar la toma semanal de ' + p.cliente + ' del ' + (soloRegistro(p) ? fechaHora(p.ts) : dma(p.fechaLectura)), 'Ingresa tu PIN para eliminar la toma semanal');
   };
 
-  // ── Toma parcial: formulario (Logística MONHACO) ──
+  // ── Toma semanal: formulario (Logística MONHACO) ── (2026-12-09: antes «toma parcial»; fecha de lectura y diferencial semanal)
   window.horParcialAbrir = function(){
     if(document.getElementById('horp-ov')) return;
     var grupos = _horClientes(_horEquipos()), clientes = Object.keys(grupos).sort();
     var ov = document.createElement('div'); ov.id = 'horp-ov';
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:9000;display:flex;align-items:center;justify-content:center;padding:16px';
-    ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:520px;width:100%;max-height:90vh;overflow:auto;box-sizing:border-box">'
-      + '<div style="font-weight:800;color:#1f3864;font-size:16px;margin-bottom:4px">🕐 Toma parcial de horómetros</div>'
-      + '<div style="font-size:12px;color:#888;margin-bottom:12px">Cualquier día, por cliente. Sin firmas: al guardar, las lecturas pasan a la ficha de cada equipo. No cambia la toma mensual.</div>'
+    ov.innerHTML = '<div style="background:#fff;border-radius:14px;padding:18px;max-width:560px;width:100%;max-height:90vh;overflow:auto;box-sizing:border-box">'
+      + '<div style="font-weight:800;color:#1f3864;font-size:16px;margin-bottom:4px">🕐 Toma semanal de horómetros</div>'
+      + '<div style="font-size:12px;color:#888;margin-bottom:12px">Por cliente, sin firmas. El diferencial es contra la toma semanal anterior de cada equipo (semanas de lunes a domingo). La ficha del equipo solo sube. No cambia la toma mensual.</div>'
+      + '<label for="horp-fecha" style="display:block;font-size:12.5px;font-weight:700;color:#1f3864;margin-bottom:4px">📅 Fecha en que se tomaron las lecturas</label>'
+      + '<input id="horp-fecha" type="date" value="' + hoyISO() + '" max="' + hoyISO() + '" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid #ccc;border-radius:8px;font-size:14px;background:#fff;margin-bottom:10px">'
       + '<select id="horp-cli" style="width:100%;box-sizing:border-box;padding:12px;border:1px solid #ccc;border-radius:8px;font-size:14px;background:#fff;margin-bottom:10px"><option value="">— Seleccionar cliente —</option>'
       + clientes.map(function(c){ return '<option value="' + esc(c) + '">' + esc(c) + ' (' + grupos[c].length + ')</option>'; }).join('') + '</select>'
       + '<div id="horp-eqs"></div>'
       + '<div style="display:flex;gap:8px;margin-top:12px"><button data-x="1" style="flex:1;padding:12px;background:#eee;border:none;border-radius:8px;font-weight:700;cursor:pointer">Cancelar</button>'
-      + '<button data-ok="1" style="flex:2;padding:12px;background:#1f3864;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer">💾 Guardar toma parcial</button></div></div>';
+      + '<button data-ok="1" style="flex:2;padding:12px;background:#1f3864;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer">💾 Guardar toma semanal</button></div></div>';
     document.body.appendChild(ov);
-    var sel = ov.querySelector('#horp-cli');
-    sel.onchange = function(){
-      var g = grupos[sel.value] || [];
-      ov.querySelector('#horp-eqs').innerHTML = g.length ? '<table style="width:100%;border-collapse:collapse;font-size:13px"><tr style="background:#dce6f1;color:#1f3864"><th style="padding:6px;text-align:left">Equipo</th><th style="padding:6px;text-align:right">Última en ficha</th><th style="padding:6px">Lectura hoy</th><th style="padding:6px;text-align:right">Diferencial</th></tr>'
-        + g.map(function(e){ var a = num(e.horometro); return '<tr style="border-bottom:1px solid #eee"><td style="padding:6px;font-weight:800;color:#1f3864">' + esc(e.codigo) + '<div style="font-size:10.5px;color:#888;font-weight:400">' + esc(e.ubicacion || '') + '</div></td>'
-          + '<td style="padding:6px;text-align:right">' + (a != null ? fmt(a) : '—') + '</td>'
-          + '<td style="padding:4px;text-align:center"><input type="number" inputmode="decimal" data-eq="' + esc(e.id) + '" data-ant="' + (a != null ? a : '') + '" oninput="var d=_horDif(this.value,this.dataset.ant),c=this.closest(\'tr\').querySelector(\'.horp-dif\');c.textContent=(this.value.trim()===\'\')?\'—\':_horDifTxt(d);c.style.color=(d!=null&&d<0)?\'#c00\':\'#1f3864\'" placeholder="hrs" style="width:96px;padding:8px;border:1.5px solid #ccc;border-radius:6px;font-size:14px;font-weight:700;text-align:right"></td>'
-          + '<td class="horp-dif" style="padding:6px;text-align:right;font-weight:800;color:#1f3864">—</td></tr>'; }).join('')
-        + '</table><div style="font-size:11px;color:#888;margin-top:6px">Deja vacío el equipo que no se tomó.</div>' : '';
-    };
+    var sel = ov.querySelector('#horp-cli'), fch = ov.querySelector('#horp-fecha');
+    function fecha(){ return /^\d{4}-\d{2}-\d{2}$/.test(fch.value) ? fch.value : ''; }
+    function pintarDif(inp){
+      var c = inp.closest('tr').querySelector('.horp-dif'), r = inp.dataset.ref, v = inp.value.trim(), d = (v === '' || r === '') ? null : _horDif(v, r);
+      c.textContent = (v === '' || r === '') ? '—' : (d >= 0 ? '+' : '') + _horDifTxt(d);
+      c.style.color = d != null && d < 0 ? '#c00' : '#1f3864';
+    }
+    function pintarEquipos(){
+      var g = grupos[sel.value] || [], f = fecha() || hoyISO(), vals = {};
+      [].forEach.call(ov.querySelectorAll('input[data-eq]'), function(i){ vals[i.dataset.eq] = i.value; });
+      ov.querySelector('#horp-eqs').innerHTML = g.length ? '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px"><tr style="background:#dce6f1;color:#1f3864"><th style="padding:6px 4px;text-align:left">Equipo</th><th style="padding:6px 4px;text-align:right">Toma anterior</th><th style="padding:6px 4px">Lectura</th><th style="padding:6px 4px;text-align:right">Dif.</th></tr>'
+        + g.map(function(e){ var a = num(e.horometro), r = refSemanal(e.id, f); return '<tr style="border-bottom:1px solid #eee"><td style="padding:6px 4px;font-weight:800;color:#1f3864"><span style="white-space:nowrap">' + esc(e.codigo) + '</span><div style="font-size:10.5px;color:#888;font-weight:400">' + esc(e.ubicacion || '') + '</div><div style="font-size:10.5px;color:#888;font-weight:400;white-space:nowrap">Ficha: ' + (a != null ? fmt(a) : '—') + '</div></td>'
+          + '<td style="padding:6px 4px;text-align:right;font-size:12px">' + refTxt(r) + '</td>'
+          + '<td style="padding:4px;text-align:center"><input type="number" inputmode="decimal" data-eq="' + esc(e.id) + '" data-ref="' + (r ? r.lectura : '') + '" value="' + esc(vals[e.id] || '') + '" placeholder="hrs" style="width:82px;padding:8px 6px;border:1.5px solid #ccc;border-radius:6px;font-size:14px;font-weight:700;text-align:right"></td>'
+          + '<td class="horp-dif" style="padding:6px 4px;text-align:right;font-weight:800;color:#1f3864;white-space:nowrap">—</td></tr>'; }).join('')
+        + '</table></div><div style="font-size:11px;color:#888;margin-top:6px">Deja vacío el equipo que no se tomó.</div>' : '';
+      [].forEach.call(ov.querySelectorAll('input[data-eq]'), pintarDif);
+    }
+    sel.onchange = pintarEquipos;
+    fch.onchange = function(){ if(fch.value > hoyISO()) fch.value = hoyISO(); pintarEquipos(); };
+    ov.addEventListener('input', function(ev){ if(ev.target && ev.target.getAttribute && ev.target.getAttribute('data-eq')) pintarDif(ev.target); });
     ov.addEventListener('click', function(ev){
       if(ev.target.closest('[data-x]')){ ov.remove(); return; }
       if(!ev.target.closest('[data-ok]')) return;
       var cli = sel.value; if(!cli){ aviso('Elige el cliente', true); return; }
-      var lect = {}, con = [], reg = { id: 'hp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cliente: cli, ts: Date.now(), lecturas: {} };
+      var f = fecha(); if(!f){ aviso('Escribe la fecha en que se tomaron las lecturas', true); return; }
+      if(f > hoyISO()){ aviso('La fecha de lectura no puede ser de un día que no ha llegado', true); return; }
+      var lista = [], reg = { id: 'hp' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), cliente: cli, ts: Date.now(), fechaLectura: f, lecturas: {} };
       var ins = ov.querySelectorAll('input[data-eq]');
       for(var i = 0; i < ins.length; i++){
         var v = ins[i].value.trim(); if(v === '') continue;
         var n = parseFloat(v), e = (grupos[cli] || []).find(function(x){ return x.id === ins[i].dataset.eq; }); if(!e) continue;
         if(isNaN(n) || n < 0){ aviso('Lectura inválida en ' + e.codigo, true); return; }
-        var a = num(e.horometro);
-        if(a != null && n < a && !confirm('⚠️ ' + e.codigo + ': la lectura (' + fmt(n) + ') es MENOR que la de la ficha (' + fmt(a) + ').\n¿Guardarla de todas formas? (ej. cambio de reloj)')) return;
-        lect[e.id] = { lectura: n }; con.push(e); reg.lecturas[e.id] = { lectura: n, codigo: e.codigo || '', anterior: a };
+        var a = num(e.horometro), r = refSemanal(e.id, f), bajar = false;
+        // Solo se pregunta si BAJA frente a su toma semanal anterior; menor que la ficha (orden técnica posterior) se guarda sin preguntar
+        if(r && n < r.lectura){
+          if(!confirm('⚠️ ' + e.codigo + ': la lectura (' + fmt(n) + ') es MENOR que su toma semanal anterior (' + fmt(r.lectura) + ', del ' + dma(r.fecha) + ').\n¿Guardarla de todas formas? (ej. cambio de reloj)')) return;
+          bajar = true;
+        }
+        reg.lecturas[e.id] = { lectura: n, codigo: e.codigo || '', anterior: r ? r.lectura : null, ref: refGuardada(r), ficha: a, dif: r ? _horDif(n, r.lectura) : null };
+        if(bajar) reg.lecturas[e.id].cambioReloj = true;
+        lista.push({ eq: e, n: n, bajar: bajar });
       }
-      if(!con.length){ aviso('Escribe al menos una lectura', true); return; }
-      if(!confirm('¿Guardar la toma parcial de ' + cli + '?\n\n' + con.length + ' equipo(s): el horómetro pasa a la ficha de cada uno.')) return;
+      if(!lista.length){ aviso('Escribe al menos una lectura', true); return; }
+      if(!confirm('¿Guardar la toma semanal de ' + cli + ' (lecturas del ' + dma(f) + ')?\n\n' + lista.length + ' equipo(s). La ficha de cada equipo sube a su lectura; si ya tiene un horómetro mayor, se queda como está.')) return;
       var bt = ev.target.closest('[data-ok]'); bt.disabled = true; bt.textContent = '⏳ Guardando…';
-      conPlazo(Promise.resolve(_horFichasActualizar(con, lect))).then(function(n){
-        if(HOR_PRUEBA) return n;
-        return db().ref('monhaco/horometrosParciales/' + reg.id).set(reg).then(function(){ return db().ref('monhaco/horometrosParciales/_lista').set(true); }).then(function(){ return n; });
-      }).then(function(n){
-        window._horParc[reg.id] = reg; ov.remove(); repintar();
-        aviso('✅ Toma parcial de ' + cli + ' guardada — ' + (HOR_PRUEBA ? '(PRUEBA) fichas no tocadas' : n + ' ficha(s) actualizadas'));
-      }).catch(function(e){ bt.disabled = false; bt.textContent = '💾 Guardar toma parcial'; aviso('⚠️ No se guardó: ' + ((e && e.message) || e) + '. Intenta de nuevo con señal.', true); });
+      var guardar = HOR_PRUEBA ? Promise.resolve() : db().ref('monhaco/horometrosParciales/' + reg.id).set(reg).then(function(){ return db().ref('monhaco/horometrosParciales/_lista').set(true); });
+      conPlazo(guardar).then(function(){
+        window._horParc[reg.id] = reg;
+        return conPlazo(fichasSemanales(lista)).catch(function(){ return null; });
+      }).then(function(fx){
+        ov.remove(); repintar();
+        aviso('✅ Toma semanal de ' + cli + ' guardada' + (HOR_PRUEBA ? ' — (PRUEBA) fichas no tocadas'
+          : fx ? ' — ' + fx.subio + ' ficha(s) actualizadas' + (fx.quedo ? ' · ' + fx.quedo + ' se quedaron con su horómetro (igual o mayor)' : '') + (fx.error ? ' · ' + fx.error + ' no se pudieron revisar (¿sin señal?)' : '')
+          : ' — no se pudieron revisar las fichas (¿sin señal?)'), (!fx || fx.error > 0) && !HOR_PRUEBA);
+      }).catch(function(e){ bt.disabled = false; bt.textContent = '💾 Guardar toma semanal'; aviso('⚠️ No se guardó: ' + ((e && e.message) || e) + '. Intenta de nuevo con señal.', true); });
     });
   };
 
-  // ── Listado de tomas parciales en el inicio de Horómetros ──
+  // ── Listado de tomas semanales en el inicio de Horómetros ──
   window._horParcVer = function(id){ var d = document.getElementById('horp-det-' + id); if(d) d.style.display = d.style.display === 'none' ? 'block' : 'none'; };
   function parcialesHTML(){
     var L = parciales(), h = '';
-    h += '<div style="font-size:12.5px;font-weight:800;color:#1f3864;margin:14px 0 8px">🕐 Tomas parciales' + (L.length ? ' (' + L.length + ')' : '') + '</div>';
-    if(HOR_CAPTURA) h += '<button onclick="horParcialAbrir()" style="width:100%;padding:12px;background:#fff;color:#1f3864;border:1.5px solid #1f3864;border-radius:10px;font-weight:800;cursor:pointer;font-size:14px;margin-bottom:10px">🕐 Toma parcial por cliente</button>';
-    if(!L.length) return h + '<div style="font-size:12px;color:var(--text3,#888);padding:4px 0 10px">Sin tomas parciales todavía.</div>';
+    h += '<div style="font-size:12.5px;font-weight:800;color:#1f3864;margin:14px 0 8px">🕐 Tomas semanales' + (L.length ? ' (' + L.length + ')' : '') + '</div>';
+    if(HOR_CAPTURA) h += '<button onclick="horParcialAbrir()" style="width:100%;padding:12px;background:#fff;color:#1f3864;border:1.5px solid #1f3864;border-radius:10px;font-weight:800;cursor:pointer;font-size:14px;margin-bottom:10px">🕐 Toma semanal por cliente</button>';
+    if(!L.length) return h + '<div style="font-size:12px;color:var(--text3,#888);padding:4px 0 10px">Sin tomas semanales todavía.</div>';
     L.slice(0, 30).forEach(function(p){
-      var ids = Object.keys(p.lecturas);
+      var ids = Object.keys(p.lecturas), vieja = soloRegistro(p), s = 0, nd = 0, cr = 0;
+      var filas = ids.map(function(k){
+        var l = p.lecturas[k], r = refDe(p, k), d = r ? _horDif(l.lectura, r.lectura) : null; if(d != null && !l.cambioReloj){ s += d; nd++; } if(l.cambioReloj) cr++;
+        return '<div style="display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:4px 0;border-top:1px solid #eee"><b style="white-space:nowrap">' + esc(l.codigo || k) + '</b><span style="text-align:right">'
+          + (r ? '<span style="color:#667">anterior</span> ' + refTxt(r) + ' → ' : '') + '<b>' + fmt(l.lectura) + ' hrs</b>'
+          + ' <span style="display:inline-block;min-width:74px;text-align:right;font-weight:800;color:' + (d != null && d < 0 ? '#c00' : '#1f3864') + '">' + (r ? (d >= 0 ? '+' : '') + _horDifTxt(d) + ' h' : '<span style="font-size:11px;color:#888">Sin toma anterior</span>') + '</span>'
+          + (l.cambioReloj ? ' <span title="Cambio de reloj">🔄</span>' : '') + '</span></div>';
+      }).join('');
       h += '<div style="background:var(--surface,#fff);border:1px solid #c9d9ef;border-left:4px solid #2d6a9f;border-radius:10px;padding:10px 12px;margin-bottom:8px">'
         + '<div onclick="_horParcVer(\'' + esc(p.id) + '\')" style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;align-items:center">'
-        + '<div><div style="font-weight:800;color:#1f3864;font-size:13px">' + esc(p.cliente) + '</div><div style="font-size:11px;color:#667">' + fechaHora(p.ts) + ' · ' + ids.length + ' equipo(s)</div></div><span style="color:#888">⌄</span></div>'
-        + '<div id="horp-det-' + esc(p.id) + '" style="display:none;margin-top:8px">'
-        + ids.map(function(k){ var l = p.lecturas[k], d = _horDif(l.lectura, l.anterior); return '<div style="display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-top:1px solid #eee"><b>' + esc(l.codigo || k) + '</b><span>' + (l.anterior != null ? fmt(l.anterior) + ' → ' : '') + '<b>' + fmt(l.lectura) + ' hrs</b>'
-          + ' <span style="display:inline-block;min-width:74px;text-align:right;font-weight:800;color:' + (d != null && d < 0 ? '#c00' : '#1f3864') + '">' + (d != null ? (d >= 0 ? '+' : '') + _horDifTxt(d) + ' h' : '—') + '</span></span></div>'; }).join('')   // (2026-11-16) diferencial
-        + (function(){ var s = 0, n = 0; ids.forEach(function(k){ var d = _horDif(p.lecturas[k].lectura, p.lecturas[k].anterior); if(d != null){ s += d; n++; } }); return '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:5px 0 0;border-top:2px solid #c9d9ef;font-weight:800;color:#1f3864"><span>Total diferencial</span><span>' + (n ? (Math.round(s * 100) / 100).toLocaleString('en-US') + ' h' : '—') + '</span></div>'; })()
-        + (GER ? '<button onclick="horElimParcial(\'' + esc(p.id) + '\')" style="width:100%;margin-top:8px;padding:8px;background:#fdeaea;color:#c00;border:none;border-radius:6px;font-weight:700;cursor:pointer;font-size:12.5px">🗑 Eliminar toma parcial (PIN)</button>' : '')
+        + '<div><div style="font-weight:800;color:#1f3864;font-size:13px">' + esc(p.cliente) + '</div><div style="font-size:11px;color:#667">'
+        + (vieja ? 'Registrada ' + fechaHora(p.ts) : 'Lectura del ' + dma(p.fechaLectura) + ' · guardada ' + fechaHora(p.ts)) + ' · ' + ids.length + ' equipo(s)</div></div><span style="color:#888">⌄</span></div>'
+        + '<div id="horp-det-' + esc(p.id) + '" style="display:none;margin-top:8px">' + filas
+        + '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:5px 0 0;border-top:2px solid #c9d9ef;font-weight:800;color:#1f3864"><span>Total diferencial</span><span>' + (nd ? (Math.round(s * 100) / 100).toLocaleString('en-US') + ' h' : '—') + '</span></div>'
+        + (cr ? '<div style="font-size:10.5px;color:#888;margin-top:2px">El total no cuenta ' + (cr === 1 ? 'el equipo' : 'los ' + cr + ' equipos') + ' con cambio de reloj 🔄.</div>' : '')
+        + (vieja ? '<div style="font-size:10.5px;color:#888;margin-top:4px">Toma de antes de las tomas semanales: solo se conoce la fecha en que se registró.</div>' : '')
+        + (GER ? '<button onclick="horElimParcial(\'' + esc(p.id) + '\')" style="width:100%;margin-top:8px;padding:8px;background:#fdeaea;color:#c00;border:none;border-radius:6px;font-weight:700;cursor:pointer;font-size:12.5px">🗑 Eliminar toma semanal (PIN)</button>' : '')
         + '</div></div>';
     });
     return h;

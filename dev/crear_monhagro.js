@@ -62,7 +62,7 @@ const G_ANTES = [
 ];
 const G_REGLAS = [
   // ── los datos de MONHAGRO van en monhagro/ ──
-  ["'monhaco/", "'monhagro/", 53, 'rutas de datos de la empresa'],
+  ["'monhaco/", "'monhagro/", 54, 'rutas de datos de la empresa'],   // (09/12) +1: ficha en las tomas semanales
   ["ref('monhaco')", "ref('monhagro')", 5, 'raíz de la empresa'],
   ["reservar('monhaco', 'CT'", "reservar('monhagro', 'CT'", 1, 'número de cortinas (sin uso: MONHAGRO no tiene cortinas)'],   // (2026-12-08)
   ['fotosOrden_monhaco', 'fotosOrden_monhagro', 8, 'fotos de las órdenes'],
@@ -281,7 +281,7 @@ function capsulaDe(s, app) {
 }
 const L_REGLAS = [
   // ── los datos de MONHAGRO van en monhagro/ ──
-  ["'monhaco/", "'monhagro/", 37, 'rutas de datos de la empresa'],
+  ["'monhaco/", "'monhagro/", 38, 'rutas de datos de la empresa'],   // (09/12) +1: ficha en las tomas semanales
   ['fotosOrden_monhaco', 'fotosOrden_monhagro', 4, 'fotos de los reportes de cobro (sin uso)'],
   ["var APP = 'MONHACO_Logistica.html', EMPRESA = 'monhaco';", "var APP = 'MONHAGRO_Logistica.html', EMPRESA = 'monhagro';", 1, 'acceso del teléfono'],
   ["var RAIZ = 'monhaco', OTRA = RAIZ === 'montasa' ? 'monhaco' : 'montasa', GER = false;", "var RAIZ = 'monhagro', OTRA = 'montasa', GER = false;", 1, 'registro de vehículos (sin uso)'],
