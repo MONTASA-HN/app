@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='3c6d72c55471';
+  var APP_VERSION='12ef15578348';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -475,7 +475,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       + '<h3>Contacto de emergencia</h3><div class="kv">' + kv('Nombre', esc(ce.nombre)) + kv('Parentesco', esc(ce.parentesco)) + kv('Teléfono', ce.telefono ? '<a href="tel:' + soloDig(ce.telefono) + '">' + esc(ce.telefono) + '</a>' : '') + '</div>'
       + '<h3>Datos laborales</h3><div class="kv">' + kv('Empresa (RRHH)', nomEmp(empRH(raiz, e))) + (empRH(raiz, e) !== raiz ? kv('Empresa operativa (Gerencia)', nomEmp(raiz)) : '') + kv('Código', esc(e.codigo)) + kv('Puesto', esc(e.cargo)) + kv('Departamento', esc(e.departamento)) + kv('Fecha de ingreso', ing ? fmt(ing) : '') + kv('Antigüedad', ing ? antig(ing) : '')
       + kv('Horario de trabajo', esc(e.horario)) + kv('Tipo de contrato', esc(ct.tipo)) + kv('Contrato vence', ct.vence ? fmt(ct.vence) : (ct.tipo ? 'Sin fecha de fin' : '')) + '</div>'
-      + '<h3>Pago</h3><div class="kv">' + kv('Salario mensual', (D[raiz]._sinAcceso || {}).priv ? '🔒 Solo RRHH' : sal != null ? '<b>' + lps(sal) + '</b>' : '') + (e.empresaPlanilla && e.empresaPlanilla !== raiz ? kv('Se paga en la planilla de', '<b>' + nomEmp(e.empresaPlanilla) + '</b>') : '') + kv('Forma de pago', esc(e.formaPago)) + kv('Banco', esc(e.banco)) + kv('Tipo de cuenta', esc(e.tipoCuenta)) + kv('Número de cuenta', esc(e.cuentaBancaria)) + (e.bonoFijo ? kv('Bono fijo', '<b>Sí</b> · su bonificación cuenta para el 13.º y 14.º mes') : '') + (comAparte(raiz, e) ? kv('Comisiones del 13.º y 14.º', '<b>Se pagan en la planilla de ' + esc(nomEmp(comAparte(raiz, e))) + '</b> · el salario base, en la de ' + esc(nomEmp(plEmpresa(raiz, e))) + ' (excepción)') : '') + (pctDec(e) ? kv('13.º y 14.º', '<b>Se pagan al ' + pctDec(e) + ' %</b> · la parte que le corresponde pagar a la empresa (excepción)') : '') + '</div></div>';
+      + '<h3>Pago</h3><div class="kv">' + kv('Salario mensual', (D[raiz]._sinAcceso || {}).priv ? '🔒 Solo RRHH' : sal != null ? '<b>' + lps(sal) + '</b>' : '') + (e.empresaPlanilla && e.empresaPlanilla !== raiz ? kv('Se paga en la planilla de', '<b>' + nomEmp(e.empresaPlanilla) + '</b>') : '') + kv('Forma de pago', esc(e.formaPago)) + kv('Banco', esc(e.banco)) + kv('Tipo de cuenta', esc(e.tipoCuenta)) + kv('Número de cuenta', esc(e.cuentaBancaria)) + (e.bonoFijo ? kv('Bono fijo', '<b>Sí</b> · su bonificación cuenta para el 13.º y 14.º mes') : '') + (comAparte(raiz, e) ? kv('Comisiones del 13.º y 14.º', '<b>Se pagan en la planilla de ' + esc(nomEmp(comAparte(raiz, e))) + '</b> · el salario base, en la de ' + esc(nomEmp(plEmpresa(raiz, e))) + ' (excepción)') : '') + (incPctEmp(e) ? kv('Incapacidad', '<b>La empresa paga el ' + incPctEmp(e) + ' % del salario</b> en los días que subsidia el IHSS (excepción)') : '') + (pctDec(e) ? kv('13.º y 14.º', '<b>Se pagan al ' + pctDec(e) + ' %</b> · la parte que le corresponde pagar a la empresa (excepción)') : '') + '</div></div>';
     // historial
     var puedeEd = !(D[raiz]._sinAcceso || {}).priv && permisoRol !== 'gerencia';
     var hist = Object.keys(e.historial || {}).filter(function(k){ return e.historial[k] && !e.historial[k].anulada; }).map(function(k){ var x = e.historial[k]; return { f: x.fecha, t: x.texto + (x.editado ? ' <span class="tag">corregido</span>' : ''), ed: puedeEd ? 'hh|' + k : '' }; })
@@ -2473,14 +2473,16 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     return { ini: iso(new Date(y, m - 1, q === '1' ? 1 : 16)), fin: iso(q === '1' ? new Date(y, m - 1, 15) : new Date(y, m, 0)) }; }
   function solapa(a1, a2, b1, b2){ var i = Math.max(aF(a1), aF(b1)), f = Math.min(aF(a2 || a1), aF(b2)); return i <= f ? Math.round((f - i) / 864e5) + 1 : 0; }
   // cálculo de una incapacidad dentro de la quincena (tabla de la guía)
+  function incPctEmp(e){ var x = parseFloat(e && e.incapPct); return x > 0 && x < 100 ? x : 0; }   // (2026-12-09) excepción de ficha: en los días que subsidia el IHSS la empresa paga este % del salario
   function calcIncap(planRaiz, f, inc, rq, rf){
     var sal = parseFloat(f.salario) || 0, diario = sal / 30, k = ihssCfg(planRaiz), subsidia = k.aplica && inc.cotiza !== 'no';
     var subD = Math.min(sal, k.techo) * (INC_REGLAS.pct / 100) / 30, off = diasPrevios(rf, inc), d0 = aF(inc.desde);
     var r = { tipo: inc.tipo, desde: inc.desde, hasta: inc.hasta, dias: 0, empresaDias: 0, ihssDias: 0, salarioDiario: r2(diario), subsidio: 0, complemento: 0, empresa: 0, revisar: '' };
+    var pe = incPctEmp(((D[rf] || {}).empleados || {})[inc.empId]); if(pe) r.pctEmpresa = pe;
     var ini = new Date(Math.max(aF(inc.desde), aF(rq.ini))), fin = Math.min(aF(inc.hasta), aF(rq.fin));
     for(var d = ini; d <= fin; d = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1)){
       var n = off + Math.round((d - d0) / 864e5) + 1; r.dias++;
-      if(n <= INC_REGLAS.dias || !subsidia){ r.empresaDias++; r.empresa += diario; } else { r.ihssDias++; r.subsidio += subD; r.complemento += Math.max(0, diario - subD); }
+      if(n <= INC_REGLAS.dias || !subsidia){ r.empresaDias++; r.empresa += diario; } else { r.ihssDias++; r.subsidio += subD; r.complemento += pe ? diario * pe / 100 : Math.max(0, diario - subD); }
     }
     r.empresa = r2(r.empresa); r.subsidio = r2(r.subsidio); r.complemento = r2(r.complemento); r.total = r2(r.empresa + r.complemento);
     if(!INC_AUTO[inc.tipo]) r.revisar = TIPOS_INC[inc.tipo] + ': no se calcula solo, revísala a mano';
@@ -2567,13 +2569,13 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       if(!calc.length && !acc.length) return;
       var autoInc = calc.filter(function(r){ return INC_AUTO[r.tipo]; }), dInc = autoInc.reduce(function(s, r){ return s + r.dias; }, 0), monto = r2(autoInc.reduce(function(s, r){ return s + r.total; }, 0));
       var sinG = acc.filter(function(x){ return x.sinGoce && !x.vac; }), dSin = r2(sinG.reduce(function(s, x){ return s + x.dias; }, 0));
-      var notas = calc.map(function(r){ return 'Incapacidad ' + fCorta(r.desde) + '–' + fCorta(r.hasta) + ' (' + TIPOS_INC[r.tipo] + ', ' + r.dias + ' d en esta quincena: ' + r.empresaDias + ' empresa' + (r.ihssDias ? ', ' + r.ihssDias + ' subsidio IHSS' : '') + ')'; })
+      var notas = calc.map(function(r){ return 'Incapacidad ' + fCorta(r.desde) + '–' + fCorta(r.hasta) + ' (' + TIPOS_INC[r.tipo] + ', ' + r.dias + ' d en esta quincena: ' + r.empresaDias + ' empresa' + (r.ihssDias ? ', ' + r.ihssDias + ' subsidio IHSS' : '') + ')' + (r.pctEmpresa && r.ihssDias ? ' · excepción de su ficha: la empresa paga el ' + r.pctEmpresa + ' % del salario en los días del IHSS' : ''); })
         .concat(acc.map(function(x){ return (x.vac ? 'Vacaciones ' : (x.sinGoce ? 'Permiso SIN goce ' : 'Permiso con goce ') + '(' + String(x.a.motivo || '').toLowerCase() + ') ') + fCorta(x.a.desde) + (x.a.hasta && x.a.hasta !== x.a.desde ? '–' + fCorta(x.a.hasta) : '') + ' (' + x.dias + ' d)'; }));
       props.push({ f: f, rf: rf, calc: calc, dInc: dInc, monto: monto, dSin: dSin, notas: notas, aplicaInc: autoInc.length > 0, aplicaSin: false });
     });
     if(!props.length){ alert('No hay incapacidades, vacaciones ni permisos registrados en ' + titPlan(p).toLowerCase() + ' para esta planilla.'); return; }
     var tabla = function(r){ return '<table style="border-collapse:collapse;font-size:12px;margin:4px 0 2px;width:100%">' + [['Salario diario', 'L ' + mon(r.salarioDiario)], ['Días de incapacidad (esta quincena)', r.dias], ['Días a cargo de la empresa', r.empresaDias], ['Días subsidiables por IHSS', r.ihssDias],
-        ['Subsidio estimado IHSS (lo cobra el empleado)', 'L ' + mon(r.subsidio)], ['Pago de la empresa (días 1–3 / sin subsidio)', 'L ' + mon(r.empresa)], ['Complemento patronal', 'L ' + mon(r.complemento)], ['Deducción salarial aplicable', 'L 0.00'], ['<b>Total a reflejar en planilla</b>', '<b>L ' + mon(r.total) + '</b>']]
+        ['Subsidio estimado IHSS (lo cobra el empleado)', 'L ' + mon(r.subsidio)], ['Pago de la empresa (días 1–3 / sin subsidio)', 'L ' + mon(r.empresa)], [r.pctEmpresa ? 'Pago de la empresa en los días del IHSS (' + r.pctEmpresa + ' % del salario, excepción de su ficha)' : 'Complemento patronal', 'L ' + mon(r.complemento)], ['Deducción salarial aplicable', 'L 0.00'], ['<b>Total a reflejar en planilla</b>', '<b>L ' + mon(r.total) + '</b>']]
         .map(function(x){ return '<tr><td style="padding:2px 6px;border-bottom:1px solid #f0f2f5">' + x[0] + '</td><td style="padding:2px 6px;text-align:right;border-bottom:1px solid #f0f2f5;white-space:nowrap">' + x[1] + '</td></tr>'; }).join('') + '</table>'; };
     var h = '<div class="sub" style="margin-top:6px">' + esc(titPlan(p)) + ' (' + fmt(rq.ini) + ' al ' + fmt(rq.fin) + '). Revisa y marca lo que se aplica. <b>Nada se descuenta sin tu visto bueno.</b></div>'
       + props.map(function(x, i){ return '<div class="card" style="margin-top:8px"><b style="color:#1f3864">' + esc(x.f.nombre) + '</b><div class="sub">' + x.notas.map(esc).join('<br>') + '</div>'
