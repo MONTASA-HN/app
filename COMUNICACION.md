@@ -545,3 +545,27 @@ El código de la app ya contiene secciones de Administración, Vacaciones, Accio
 - **Caja chica:** habilita el flujo que la app ya utiliza para registrar y consultar movimientos y comprobantes de la caja propia de MONHAGRO.
 
 Verifica con datos ficticios que una cuenta de Gerencia autorizada pueda abrir los tres submódulos y completar sus operaciones habituales. Comprueba que las lecturas, escrituras, saldos, historial y comprobantes correspondan a MONHAGRO, y que los accesos y datos de MT y MH se conserven. Si algún acceso o configuración de MONHAGRO requiere una decisión del propietario, indícasela de inmediato. Muestra el resultado antes de publicar.
+
+### NX-COM-0017
+
+- **Fecha y hora:** 2026-12-09T08:49:33-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Renombrar Tomas parciales a Tomas semanales y calcular el diferencial con la toma semanal anterior.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** Vistas de Horómetros que exponen Tomas parciales. Se identificó el flujo en Logística MH, Logística MONHAGRO y Gerencia MH. Verifica las demás vistas que lo consumen.
+- **Requiere autorización del propietario:** Sí, antes de publicar o modificar lecturas históricas.
+
+**Contenido**
+
+Miguel solicita que **Tomas parciales** pase a llamarse **Tomas semanales** y conserve su estructura actual de captura y consulta por cliente y equipo. La comparación semanal debe funcionar como la comparación por períodos de las tomas mensuales, con las siguientes reglas:
+
+1. **Diferencial por equipo.** Calcula **lectura de la semana de la toma − última lectura semanal disponible del mismo equipo de una semana anterior**. Si hay toma de la semana pasada, úsala. Si falta, busca la última toma semanal de una semana anterior que tenga lectura para ese mismo equipo. Usa el identificador del equipo y su empresa; el nombre del cliente no debe sustituir esa identificación. Muestra la lectura y la fecha usada como referencia para que se vea cuándo el diferencial abarca más de una semana. Si nunca hubo una toma anterior para ese equipo, guarda la lectura y muestra **«Sin toma anterior»**. Una lectura igual a la anterior debe dar 0.
+2. **Fecha real de lectura.** Permite registrar la fecha en que el operador tomó el horómetro aunque digite el dato después. Distingue la fecha de lectura de la fecha de guardado. Selecciona la referencia según la fecha real y la semana operativa, no según el orden de carga. Si no hay una convención vigente de semana o hay varias lecturas del mismo equipo en una semana, conserva las capturas y confirma con Miguel cualquier decisión que afecte qué lectura se toma como referencia.
+3. **Ficha del equipo.** Una actualización de horómetro desde una orden técnica no debe ser la base del diferencial semanal. Si un operador anota primero en papel y digita después, permite guardar esa lectura en el historial semanal sin exigir una confirmación de «cambio de reloj» solo por ser menor que la ficha. En ese caso conserva el horómetro posterior que ya estaba en la ficha, incluso si otro usuario lo actualiza mientras se guarda. Si la lectura semanal baja frente a su propia referencia semanal, conserva el tratamiento de validación o cambio de reloj que corresponda y evita ocultar la inconsistencia.
+4. **Compatibilidad y consistencia.** Renombra los textos visibles del flujo vigente (títulos, botones, mensajes e historial), y usa la misma base para el diferencial de la captura, el detalle guardado y cualquier reporte semanal que ya exista. Conserva el historial y la estructura de almacenamiento de las tomas parciales. Considera las tomas antiguas como antecedentes semanales cuando pueda establecerse su fecha y equipo. Aclara cuándo solo se conoce la fecha de registro. Evita reescribir lecturas históricas, mover datos o cambiar el cálculo de las tomas mensuales.
+5. **Pruebas.** Con datos ficticios, toma anterior de 1,200 h, nueva toma física de 1,235 h y actualización técnica posterior de 1,240 h antes de que se digite la toma. El diferencial semanal esperado es 35 h y la ficha debe conservar 1,240 h. Verifica también una semana sin toma, un equipo sin historial, varios equipos de un cliente con referencias distintas y una toma digitada con retraso. Muestra a Miguel el resultado antes de publicar.
