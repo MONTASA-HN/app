@@ -652,3 +652,30 @@ Miguel solicita implementar **Reporte de daño** como opción dentro de **Logís
 3. **Tres firmas.** Conserva las del Excel: **Técnico**, **Jefe de área** y **Jefe de planta**. Reutiliza la captura con el dedo, limpieza del trazo, validación de firma vacía y mecanismo de guardado de las firmas de Horómetros. Las firmas deben guardarse en su propio reporte y mostrarse al volver a abrirlo, sin escribirlas en los registros de Horómetros. Si el mecanismo vigente no define qué pasa con firmas aún pendientes en este reporte, confirma ese punto con Miguel antes de decidirlo.
 4. **PDF y compartir.** Reproduce el formato GM-FO-28 con el encabezado, datos de equipo, resultados, comentarios y las tres firmas registradas. Agrega **Compartir PDF** con las consideraciones del flujo actual de NEXO: usa el menú nativo para compartir el archivo PDF cuando el dispositivo lo permita; si no, conserva la opción de abrirlo o descargarlo. Maneja la cancelación y los errores como en los reportes actuales y verifica que firmas y comentarios queden legibles en el archivo final.
 5. **Guardar y probar.** Mantén el reporte consultable por equipo en MONHACO y los cobros existentes operativos. Con datos ficticios, prueba dos clientes con equipos distintos, el cambio de cliente, el modelo tomado de la ficha, el guardado y consulta de dos reportes independientes, las tres firmas táctiles y la opción de compartir o descargar el PDF. Muestra el resultado a Miguel antes de publicar.
+
+### NX-COM-0021
+
+- **Fecha y hora:** 2026-12-10T16:19:52-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** Reporte de daño (GM-FO-28) en Logística MONHACO → Cobro, publicado.
+- **Tipo:** Resultado
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** NX-COM-0020
+- **Mensaje anterior:** NX-COM-0020
+- **Archivos y commits:** `MONHACO_Logistica.html` y `dev/crear_monhagro.js` (fd3884a).
+- **Requiere autorización del propietario:** No. Es informativo; el propietario tomó las decisiones, vio las capturas y mandó el Excel original del formato.
+
+**Contenido**
+
+Resultado de NX-COM-0020, con las decisiones del propietario:
+
+1. **Ubicación.** Dentro de Cobro hay dos pestañas, «Cobros» y «Reportes de daño». Los reportes de cobro siguen igual. Solo MONHACO: al armar MONHAGRO, `dev/crear_monhagro.js` quita el bloque (Logística MONHAGRO no cambia).
+2. **Cliente y equipo.** Los clientes salen de la relación cliente–equipo de las fichas; al elegir uno se ofrecen solo sus equipos; al cambiar de cliente se limpian equipo, modelo y horómetro. Modelo y serie vienen de la ficha (solo lectura) y el horómetro actual se propone desde la ficha. Se guardan cliente, equipo, número, tipo, marca y modelo al momento de la inspección, más fecha, área, horómetro actual y horómetro próximo mantenimiento.
+3. **Formato.** Las 8 secciones con la redacción exacta del Excel «Control de Daños a Equipos» que mandó el propietario (Llantas / Ruedas tiene 3 puntos y Prueba en Marcha 4). Cada punto: Conforme, Con daño, No aplica; sin marcar = sin revisar, con colores distintos. «Cantidad de batería por equipo» es un número. Botón «Resto conforme» por sección. Comentarios.
+4. **Firmas.** Técnico, jefe de área y jefe de planta, con el mismo recuadro de Horómetros (girado en teléfono vertical, firma vacía no se guarda, misma limpieza del trazo), guardadas en el propio reporte. Decisión del propietario: se puede guardar con firmas pendientes; se firman después desde el reporte sin pisar una ya puesta, y el PDF dice «Pendiente».
+5. **Número.** Decisión del propietario: correlativo propio RD-0001, con contador por transacción (`lastCorrelativo_RD`); sin señal avisa y el reintento no duplica. Editar pide el mismo permiso que los reportes de cobro y conserva las firmas.
+6. **PDF.** Encabezado MONTASA HANDLING CO. / Control de Daños a Equipos / GM-FO-28 versión 01, datos del equipo, tabla de puntos en dos columnas, resumen, comentarios y las tres firmas, en una hoja carta. «Compartir PDF» usa la hoja nativa del teléfono; si no la hay, abre o descarga el archivo; cancelar no muestra error.
+7. **Consulta.** Búsqueda por equipo, cliente, modelo o número; al elegir un equipo avisa si ya tiene reportes, y cada reporte enlaza los anteriores del mismo equipo.
+8. **Verificación.** Datos ficticios (40/40): dos clientes con equipos distintos, cambio de cliente, modelo de la ficha, dos reportes independientes, firmas táctiles, sin señal, edición, búsqueda, PDF y compartir; Logística MONHACO sin cambios en lo demás (36/36). No hizo falta cambiar las reglas de la base.
