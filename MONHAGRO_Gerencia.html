@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='80bb79daed43';
+  var APP_VERSION='5ccbe5985252';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -21813,12 +21813,28 @@ window._nxExcelConLogo = function(wbX, archivo){
 })();
 </script>
 <script>
-// ══ (2026-12-10, Miguel: «los que ya usamos NEXO, una opción dentro de la aplicación») BOTÓN «⏱ MARCAR» → NEXO Marcaje ══
-// Va SIEMPRE AL FINAL de la barra de abajo (no mueve los botones que se buscan por posición; se pone después de que la app agregue los
-// suyos) y por eso también sale en el menú ☰ del teléfono, que copia esa barra. En Gerencia MT, que en el teléfono usa su propio menú ☰
-// (ger-menu-panel), también va ahí. Abre la página de marcaje en la misma ventana (si la app está dentro de una cápsula, en la de afuera).
+// ══ (2026-12-10, Miguel: «los que ya usamos NEXO, una opción dentro de la aplicación») MÓDULO «⏱ MARCAR» (NEXO Marcaje) ══
+// Miguel: «el módulo de marcar debe ser igual a los otros módulos, que no se sobreponen a nada y podemos navegar entre módulos». Es una
+// sección más (#tab-marcaje, como las de la app) con la página de marcaje adentro (NEXO_Marcaje.html?embebido=1, sin su encabezado); se
+// abre con la misma función de la app (showTab / supShowTab), así que la barra de abajo y el menú ☰ siguen ahí para pasar a otro módulo.
+// El botón va SIEMPRE AL FINAL de la barra (no mueve los que se buscan por posición) y por eso también sale en el menú ☰ del teléfono.
+// En Gerencia MT, que en el teléfono usa su propio menú ☰ (ger-menu-panel), también va ahí.
 (function(){
-  function ir(){ try{ (window.top || window).location.href = 'NEXO_Marcaje.html'; }catch(e){ location.href = 'NEXO_Marcaje.html'; } }
+  function seccion(){ var s = document.getElementById('tab-marcaje'); if(s) return s; var ref = document.querySelector('.section'); if(!ref) return null;
+    s = document.createElement('div'); s.className = 'section'; s.id = 'tab-marcaje'; s.innerHTML = '<iframe id="nx-marcaje-fr" title="Marcaje" allow="camera; geolocation" style="display:block;width:100%;border:0;border-radius:14px;background:#f3f6fa"></iframe>'; ref.parentNode.appendChild(s); return s; }
+  function ajustar(){ var fr = document.getElementById('nx-marcaje-fr'); if(!fr || !fr.offsetParent) return; var nav = document.querySelector('.bottom-nav'), nh = nav && nav.offsetParent ? nav.offsetHeight : 0;
+    fr.style.height = Math.max(420, window.innerHeight - Math.max(0, fr.getBoundingClientRect().top) - nh - 10) + 'px'; }
+  function abrir(btn){
+    var s = seccion(); if(!s){ location.href = 'NEXO_Marcaje.html'; return; }
+    var fr = s.querySelector('iframe'); if(!fr.getAttribute('src')) fr.setAttribute('src', 'NEXO_Marcaje.html?embebido=1');
+    btn = btn || document.querySelector('.bottom-nav [data-nx-marcar]');
+    var f = (typeof window.supShowTab === 'function' && document.querySelector('.section[id^="tab-sup-"]')) ? window.supShowTab : window.showTab;
+    try{ f('marcaje', btn); }catch(e){ [].forEach.call(document.querySelectorAll('.section'), function(x){ x.classList.remove('active'); }); s.classList.add('active'); }
+    if(!s.classList.contains('active')){ [].forEach.call(document.querySelectorAll('.section'), function(x){ x.classList.remove('active'); }); s.classList.add('active'); }
+    if(btn){ [].forEach.call(document.querySelectorAll('.nav-btn'), function(b){ b.classList.toggle('active', b === btn); }); }
+    window.scrollTo(0, 0); setTimeout(ajustar, 30); setTimeout(ajustar, 400);
+  }
+  window.addEventListener('resize', ajustar);
   function poner(){
     var nav = document.querySelector('.bottom-nav');
     if(nav){
@@ -21826,13 +21842,13 @@ window._nxExcelConLogo = function(wbX, archivo){
       if(ya){ if(nav.lastElementChild !== ya) nav.appendChild(ya); }   // siempre el último
       else { var b = document.createElement('button'); b.type = 'button'; b.className = 'nav-btn'; b.setAttribute('data-nx-marcar', '1');
         b.innerHTML = '<svg viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><polyline points="12 9 12 13 14.5 15.5"/><line x1="9" y1="2" x2="15" y2="2"/></svg>Marcar';
-        b.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); ir(); }); nav.appendChild(b); }
+        b.addEventListener('click', function(e){ e.preventDefault(); e.stopPropagation(); abrir(b); }); nav.appendChild(b); }
     }
     var menu = document.getElementById('ger-menu-panel');
     if(menu && !document.getElementById('nx-marcar-menu')){
       var it = document.createElement('button'); it.type = 'button'; it.id = 'nx-marcar-menu'; it.className = 'ger-menu-item';
       it.innerHTML = '<span style="width:22px;text-align:center;font-size:18px">⏱</span>Marcar';
-      it.addEventListener('click', function(){ try{ _gerMenuToggle(false); }catch(x){} ir(); });
+      it.addEventListener('click', function(){ try{ _gerMenuToggle(false); }catch(x){} abrir(null); });
       var ac = document.getElementById('nexo-acerca-btn'); if(ac && ac.parentNode === menu) menu.insertBefore(it, ac); else menu.appendChild(it);
     }
   }
