@@ -37,7 +37,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ff1171526b81';
+  var APP_VERSION='464bfb69b14c';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -234,6 +234,10 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
     zip1:    { nombre: 'ZIP Choloma 1', empresa: 'MONHACO',   lat: 15.6030862,         lng: -87.9581776,         radio: 150, orden: 4 }
   };
   var LIB = { jsqr: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', qr: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' };
+  // (2026-12-10, Miguel: «los horarios debes tomarlos de las fichas de empleado») llegadas tarde y salidas antes con el HORARIO LABORAL de la ficha:
+  // rrhh/horasExtrasGer/horarios/<raíz>/<id> = { lv: { entra, sale }, sab: { entra, sale } | null } (el mismo que usa Gerencia para las horas extras;
+  // RRHH lo edita en la ficha). Lunes a viernes = lv, sábado = sab (sin sábado = no labora), domingo no labora.
+  var TOLERANCIA_MIN = 0;   // minutos de gracia para la entrada: pendiente la respuesta de Elia (cuestionario del 10/12)
   var TS = firebase.database.ServerValue.TIMESTAMP;
   var db = window._fbDB, auth = firebase.auth(), user = null;
   var S = { uid: null, tel: undefined, sol: undefined, acc: null, admin: false, yo: '', sedes: {}, codigos: {}, sols: {}, tels: {}, fichas: null, fichaPorK: {},
@@ -249,6 +253,9 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
   function fFecha(ts){ return ts ? isoDia(new Date(+ts)).split('-').reverse().join('/') : '—'; }
   function fHora(ts){ var d = new Date(+ts), h = d.getHours(), m = d.getMinutes(); return (h % 12 || 12) + ':' + p2(m) + (h < 12 ? ' a. m.' : ' p. m.'); }
   function fDist(m){ return m < 1000 ? Math.round(m) + ' m' : (Math.round(m / 100) / 10).toLocaleString('es-HN') + ' km'; }
+  function minDe(h){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(h || '')); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+  function hTxt(h){ var m = minDe(h); if(!isFinite(m)) return ''; var hh = Math.floor(m / 60), mm = m % 60; return (hh % 12 || 12) + ':' + p2(mm) + (hh < 12 ? ' a. m.' : ' p. m.'); }
+  function durTxt(min){ return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h' + (min % 60 ? ' ' + (min % 60) + ' min' : ''); }
   function hm(ms){ var t = Math.round(ms / 60000); return Math.floor(t / 60) + ' h ' + p2(t % 60) + ' min'; }
   function norm(s){ return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim(); }
   function nomEmp(r){ var e = EMPRESAS.filter(function(x){ return x.raiz === r; })[0]; return e ? e.nombre : (r || ''); }
@@ -529,6 +536,7 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
   // ── RRHH / GERENCIA: TELÉFONOS ──
   function asegurarFichas(){
     if(S.fichas) return Promise.resolve();
+    leer('rrhh/horasExtrasGer/horarios').then(function(v){ S.horarios = v || {}; if(S.tab === 'marcas') pintarTabla(); });
     return Promise.all(EMPRESAS.map(function(E){ return leer('rrhh/' + E.raiz + '/empleados').then(function(v){ return { raiz: E.raiz, v: v || {} }; }); })).then(function(R){
       var L = [];
       R.forEach(function(x){ Object.keys(x.v).forEach(function(id){ var e = x.v[id]; if(!e || typeof e !== 'object') return;
@@ -544,7 +552,13 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
     var R = Object.keys(S.sols || {}).filter(function(u){ return S.sols[u] && S.sols[u].estado === 'rechazada'; });
     var T = Object.keys(S.tels || {}).filter(function(u){ return S.tels[u]; }).sort(function(a, b){ return String(S.tels[a].nombre).localeCompare(String(S.tels[b].nombre), 'es'); });
     var A = T.filter(function(u){ return S.tels[u].activo; }), Q = T.filter(function(u){ return !S.tels[u].activo; });
-    var h = '<div class="sec">Esperando aprobación (' + P.length + ')</div>';
+    var h = '';
+    if(!S.fichas){ asegurarFichas().then(function(){ if(S.tab === 'tels') render(); }).catch(function(){}); h += '<div class="card muted">Calculando cuántos ya pueden marcar…</div>'; }
+    else { var act = S.fichas.filter(function(f){ return f.activo; }), con = act.filter(function(f){ return telsDe(f.k).length; }), sin = act.filter(function(f){ return !telsDe(f.k).length; });
+      h += '<div class="card"><div class="tit" style="margin:0">👥 ' + con.length + ' de ' + act.length + ' empleados activos ya pueden marcar</div>'
+        + '<div style="height:8px;border-radius:99px;background:#eef1f5;margin:8px 0;overflow:hidden"><div style="height:100%;width:' + (act.length ? Math.round(con.length * 100 / act.length) : 0) + '%;background:var(--ok)"></div></div>'
+        + (sin.length ? '<details><summary class="muted">Faltan ' + sin.length + '</summary>' + EMPRESAS.map(function(E){ var L = sin.filter(function(f){ return f.raiz === E.raiz; }); return L.length ? '<div class="muted" style="margin-top:6px"><b>' + E.nombre + ':</b> ' + L.map(function(f){ return esc(f.nombre); }).join(' · ') + '</div>' : ''; }).join('') + '</details>' : '') + '</div>'; }
+    h += '<div class="sec">Esperando aprobación (' + P.length + ')</div>';
     h += P.length ? P.map(function(u){ var s = S.sols[u];
       return '<div class="card"><b>' + esc((s.nombre || '') + ' ' + (s.apellido || '')) + '</b> <span class="muted">(lo escribió la persona)</span><div class="muted">📱 ' + esc(s.disp || '') + ' · ' + fFecha(s.creado) + (s.creado ? ' ' + fHora(s.creado) : '') + '</div>'
         + '<div class="fila2"><button class="btn b-az" data-a="aprobar" data-u="' + esc(u) + '">✅ Aprobar</button><button class="btn b-rojo" data-a="rechazar" data-u="' + esc(u) + '">✖ Rechazar</button></div></div>'; }).join('')
@@ -636,12 +650,20 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
   function filas(){
     var L = (S.marcas || []).slice().sort(function(a, b){ return a.ts - b.ts; }), G = {}, hoyIso = isoDia(new Date());
     L.forEach(function(m){ m.nombre = nombreDe(m); m.dia = isoDia(new Date(m.ts)); m.avisos = avisosMarca(m);
-      var k = m.empresa + '|' + m.emp + '|' + m.dia; (G[k] = G[k] || { emp: m.empresa, nombre: m.nombre, dia: m.dia, M: [] }).M.push(m); });
+      var k = m.empresa + '|' + m.emp + '|' + m.dia; (G[k] = G[k] || { emp: m.empresa, id: m.emp, nombre: m.nombre, dia: m.dia, M: [] }).M.push(m); });
     return Object.keys(G).map(function(k){
       var g = G[k], ent = g.M.filter(function(x){ return x.tipo === 'entrada'; })[0], sal = g.M.filter(function(x){ return x.tipo === 'salida'; }).slice(-1)[0], av = [];
       if(!ent) av.push({ n: 'av', t: 'Sin entrada' });
       if(!sal) av.push(g.dia < hoyIso ? { n: 'av', t: 'Sin salida' } : { n: 'info', t: 'Aún sin salida' });
       for(var i = 1; i < g.M.length; i++) if(g.M[i].tipo === g.M[i - 1].tipo){ av.push({ n: 'av', t: g.M[i].tipo === 'entrada' ? 'Dos entradas seguidas' : 'Dos salidas seguidas' }); break; }
+      // horario laboral de su ficha (lunes a viernes / sábado; domingo no labora)
+      var hf = ((S.horarios || {})[g.emp] || {})[g.id], wd = new Date(g.dia + 'T12:00:00').getDay(), tu = !hf || !hf.lv ? undefined : (wd >= 1 && wd <= 5 ? hf.lv : wd === 6 ? (hf.sab || null) : null);
+      g.tarde = 0; g.antes = 0; g.turno = tu;
+      if(tu === undefined){ if(S.horarios) av.push({ n: 'info', t: 'Sin horario laboral en su ficha' }); }
+      else if(tu === null) av.push({ n: 'info', t: 'Día que no labora según su horario' });
+      else { var a0 = g.dia.split('-'), base = new Date(+a0[0], +a0[1] - 1, +a0[2]).getTime(), te = base + minDe(tu.entra) * 60000, tsal = base + minDe(tu.sale) * 60000;
+        if(ent){ var x = Math.floor((ent.ts - te) / 60000); if(x > TOLERANCIA_MIN){ g.tarde = x; av.push({ n: 'av', t: 'Llegó ' + durTxt(x) + ' tarde (entra ' + hTxt(tu.entra) + ')' }); } }
+        if(sal){ var y = Math.floor((tsal - sal.ts) / 60000); if(y > 0){ g.antes = y; av.push({ n: 'av', t: 'Salió ' + durTxt(y) + ' antes (sale ' + hTxt(tu.sale) + ')' }); } } }
       g.M.forEach(function(m){ m.avisos.forEach(function(a){ av.push(a); }); });
       g.ent = ent; g.sal = sal; g.tiempo = ent && sal && sal.ts > ent.ts ? sal.ts - ent.ts : null; g.avisos = av; g.k = k;
       g.conAviso = av.some(function(a){ return a.n === 'av' || a.n === 'mal'; });
@@ -668,7 +690,7 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
     if(!R.length){ el.innerHTML = h + '<div class="card centro muted">No hay marcas con estos filtros.</div>'; return; }
     h += '<div class="tabla"><table class="t"><thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th>Salida</th><th>Tiempo</th><th>Avisos</th></tr></thead><tbody>';
     R.forEach(function(g){
-      h += '<tr class="dia" data-a="det" data-k="' + esc(g.k) + '"><td>' + fDia(g.dia) + '</td><td><b>' + esc(g.nombre) + '</b><span class="s">' + esc(nomEmp(g.emp)) + '</span></td><td data-l="Entrada">' + celdaMarca(g.ent) + '</td><td data-l="Salida">' + celdaMarca(g.sal) + '</td><td data-l="Tiempo">' + (g.tiempo != null ? hm(g.tiempo) : '—') + '</td>'
+      h += '<tr class="dia" data-a="det" data-k="' + esc(g.k) + '"><td>' + fDia(g.dia) + '</td><td><b>' + esc(g.nombre) + '</b><span class="s">' + esc(nomEmp(g.emp)) + (g.turno ? ' · horario ' + hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : '') + '</span></td><td data-l="Entrada">' + celdaMarca(g.ent) + '</td><td data-l="Salida">' + celdaMarca(g.sal) + '</td><td data-l="Tiempo">' + (g.tiempo != null ? hm(g.tiempo) : '—') + '</td>'
         + '<td data-l="Avisos">' + (g.avisos.length ? g.avisos.map(function(a){ return '<span class="tag ' + a.n + '" style="margin:1px 0;white-space:normal">' + esc(a.t) + '</span>'; }).join(' ') : '<span class="tag ok">Bien</span>') + '</td></tr>';
       if(S.abiertos[g.k]) h += '<tr class="det"><td colspan="6">' + g.M.map(function(m){
         return '<div style="padding:4px 0">' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' <b>' + fHora(m.ts) + '</b> · ' + esc(sedeNom(m.sede))
@@ -681,12 +703,12 @@ table.t{ width:100%; border-collapse:collapse; font-size:13px; min-width:640px; 
     if(!S.marcas){ toast('Primero toca «Ver»', true); return; }
     cargarLib(LIB.xlsx).then(function(){
       var R = filtradas(), X = window.XLSX;
-      var r1 = R.map(function(g){ return { 'Fecha': fDia(g.dia), 'Empleado': g.nombre, 'Empresa': nomEmp(g.emp), 'Entrada': g.ent ? fHora(g.ent.ts) : '', 'Sede de entrada': g.ent ? sedeNom(g.ent.sede) : '', 'Salida': g.sal ? fHora(g.sal.ts) : '', 'Sede de salida': g.sal ? sedeNom(g.sal.sede) : '', 'Tiempo': g.tiempo != null ? hm(g.tiempo) : '', 'Avisos': g.avisos.map(function(a){ return a.t; }).join(' · ') }; });
+      var r1 = R.map(function(g){ return { 'Fecha': fDia(g.dia), 'Empleado': g.nombre, 'Empresa': nomEmp(g.emp), 'Entrada': g.ent ? fHora(g.ent.ts) : '', 'Sede de entrada': g.ent ? sedeNom(g.ent.sede) : '', 'Salida': g.sal ? fHora(g.sal.ts) : '', 'Sede de salida': g.sal ? sedeNom(g.sal.sede) : '', 'Tiempo': g.tiempo != null ? hm(g.tiempo) : '', 'Horario del día': g.turno ? hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : (g.turno === null ? 'No labora' : 'Sin horario'), 'Llegada tarde (min)': g.tarde || '', 'Salida antes (min)': g.antes || '', 'Avisos': g.avisos.map(function(a){ return a.t; }).join(' · ') }; });
       var r2 = []; R.forEach(function(g){ g.M.forEach(function(m){ r2.push({ 'Fecha': fDia(g.dia), 'Hora': fHora(m.ts), 'Empleado': g.nombre, 'Empresa': nomEmp(g.emp), 'Tipo': m.tipo === 'entrada' ? 'Entrada' : 'Salida', 'Sede': sedeNom(m.sede),
         'Distancia a la sede (m)': m.gps === 'ok' ? Math.round(m.dist || 0) : '', 'Precisión GPS (m)': m.gps === 'ok' ? (m.prec || 0) : '', 'Latitud': m.gps === 'ok' ? m.lat : '', 'Longitud': m.gps === 'ok' ? m.lng : '',
         'Mapa': m.gps === 'ok' ? 'https://www.google.com/maps?q=' + m.lat + ',' + m.lng : '', 'Teléfono': m.disp || '', 'Avisos': m.avisos.map(function(a){ return a.t; }).join(' · ') }); }); });
       var wb = X.utils.book_new(), h1 = X.utils.json_to_sheet(r1), h2 = X.utils.json_to_sheet(r2);
-      h1['!cols'] = [12, 32, 14, 12, 16, 12, 16, 14, 50].map(function(w){ return { wch: w }; });
+      h1['!cols'] = [12, 32, 14, 12, 16, 12, 16, 14, 22, 12, 12, 50].map(function(w){ return { wch: w }; });
       h2['!cols'] = [12, 11, 32, 14, 9, 16, 12, 12, 11, 11, 40, 20, 50].map(function(w){ return { wch: w }; });
       X.utils.book_append_sheet(wb, h1, 'Resumen por día'); X.utils.book_append_sheet(wb, h2, 'Todas las marcas');
       X.writeFile(wb, 'Marcaje_' + S.f.desde + '_al_' + S.f.hasta + '.xlsx');

@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='12ef15578348';
+  var APP_VERSION='1f10c253ef21';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -336,7 +336,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(escuchando) return;
     if(!db()){ setTimeout(escuchar, 500); return; }
     escuchando = true;
-    try{ escucharArchivos(); escucharConfig(); escucharHEG(); escucharAus(); }catch(e){ console.warn('rrhh config', e); }
+    try{ escucharArchivos(); escucharConfig(); escucharHEG(); escucharAus(); escucharHorarios(); }catch(e){ console.warn('rrhh config', e); }
     if(permisoRol !== 'planilla' && window._apF) window._apF.escuchar();   // (NX-COM-0011) estado de las firmas de las acciones
     EMPRESAS.forEach(function(E){
       (permisoRol === 'planilla' ? ['planillas', 'config'] : ['empleados', 'colaboradores', 'priv', 'docsIdx', 'fotos', 'config', 'planillas', 'incapacidades', 'acciones']).forEach(function(k){
@@ -451,7 +451,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
         + '<div class="sub"><b>' + esc(e.cargo || 'Sin cargo') + '</b> · ' + esc(e.departamento || 'Sin departamento') + '</div>'
         + '<div class="sub">' + nomEmp(x.rh) + (x.rh !== x.raiz ? ' <span style="color:#7a8394">(operativo en ' + nomEmp(x.raiz) + ')</span>' : '') + (e.codigo ? ' · Código ' + esc(e.codigo) : '') + ' · ' + (ingresoDe(x.raiz, e) ? antig(ingresoDe(x.raiz, e)) : 'sin fecha de ingreso') + '</div></div></div>'
         + '<div><span class="tag ' + (ex.ok === ex.total ? 'v' : 'n') + '">📁 Expediente ' + ex.ok + '/' + ex.total + '</span>' + (otras.length ? '<span class="tag">También en ' + otras.map(function(o){ return nomEmp(o.raiz); }).join(', ') + '</span>' : '')
-        + (!e.departamento ? '<span class="tag n">Falta departamento</span>' : '') + (e.empresaPlanilla && e.empresaPlanilla !== x.raiz ? '<span class="tag">💵 Planilla ' + nomEmp(e.empresaPlanilla) + '</span>' : '') + (e.activo === false ? '<span class="tag r">Baja ' + fmt(e.fechaBaja) + '</span>' : '') + '</div></div>';
+        + (!e.departamento ? '<span class="tag n">Falta departamento</span>' : '') + (permisoRol !== 'planilla' && HORL_OK && e.activo !== false && !horarioDe(x.raiz, e.id) ? '<span class="tag n">Sin horario</span>' : '') + (e.empresaPlanilla && e.empresaPlanilla !== x.raiz ? '<span class="tag">💵 Planilla ' + nomEmp(e.empresaPlanilla) + '</span>' : '') + (e.activo === false ? '<span class="tag r">Baja ' + fmt(e.fechaBaja) + '</span>' : '') + '</div></div>';
     }).join('') + '</div>';
     c.innerHTML = h;
   }
@@ -474,7 +474,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       + kv('Nivel educativo', esc(e.nivelEducativo)) + kv('Título', esc(e.titulo)) + '</div>'
       + '<h3>Contacto de emergencia</h3><div class="kv">' + kv('Nombre', esc(ce.nombre)) + kv('Parentesco', esc(ce.parentesco)) + kv('Teléfono', ce.telefono ? '<a href="tel:' + soloDig(ce.telefono) + '">' + esc(ce.telefono) + '</a>' : '') + '</div>'
       + '<h3>Datos laborales</h3><div class="kv">' + kv('Empresa (RRHH)', nomEmp(empRH(raiz, e))) + (empRH(raiz, e) !== raiz ? kv('Empresa operativa (Gerencia)', nomEmp(raiz)) : '') + kv('Código', esc(e.codigo)) + kv('Puesto', esc(e.cargo)) + kv('Departamento', esc(e.departamento)) + kv('Fecha de ingreso', ing ? fmt(ing) : '') + kv('Antigüedad', ing ? antig(ing) : '')
-      + kv('Horario de trabajo', esc(e.horario)) + kv('Tipo de contrato', esc(ct.tipo)) + kv('Contrato vence', ct.vence ? fmt(ct.vence) : (ct.tipo ? 'Sin fecha de fin' : '')) + '</div>'
+      + kv('Horario de trabajo', esc(e.horario)) + (permisoRol === 'planilla' ? '' : kv('🕒 Horario laboral', horarioDe(raiz, e.id) ? esc(horarioTxt(horarioDe(raiz, e.id))) : (HORL_OK ? '<span class="tag n">Sin horario laboral</span>' : ''))) + kv('Tipo de contrato', esc(ct.tipo)) + kv('Contrato vence', ct.vence ? fmt(ct.vence) : (ct.tipo ? 'Sin fecha de fin' : '')) + '</div>'
       + '<h3>Pago</h3><div class="kv">' + kv('Salario mensual', (D[raiz]._sinAcceso || {}).priv ? '🔒 Solo RRHH' : sal != null ? '<b>' + lps(sal) + '</b>' : '') + (e.empresaPlanilla && e.empresaPlanilla !== raiz ? kv('Se paga en la planilla de', '<b>' + nomEmp(e.empresaPlanilla) + '</b>') : '') + kv('Forma de pago', esc(e.formaPago)) + kv('Banco', esc(e.banco)) + kv('Tipo de cuenta', esc(e.tipoCuenta)) + kv('Número de cuenta', esc(e.cuentaBancaria)) + (e.bonoFijo ? kv('Bono fijo', '<b>Sí</b> · su bonificación cuenta para el 13.º y 14.º mes') : '') + (comAparte(raiz, e) ? kv('Comisiones del 13.º y 14.º', '<b>Se pagan en la planilla de ' + esc(nomEmp(comAparte(raiz, e))) + '</b> · el salario base, en la de ' + esc(nomEmp(plEmpresa(raiz, e))) + ' (excepción)') : '') + (incPctEmp(e) ? kv('Incapacidad', '<b>La empresa paga el ' + incPctEmp(e) + ' % del salario</b> en los días que subsidia el IHSS (excepción)') : '') + (pctDec(e) ? kv('13.º y 14.º', '<b>Se pagan al ' + pctDec(e) + ' %</b> · la parte que le corresponde pagar a la empresa (excepción)') : '') + '</div></div>';
     // historial
     var puedeEd = !(D[raiz]._sinAcceso || {}).priv && permisoRol !== 'gerencia';
@@ -808,7 +808,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       + '<h4>Datos laborales</h4>'
       + '<div class="g2"><div><label>Código *</label><input id="f-cod" value="' + esc(e.codigo || sigCodigo(raiz)) + '"></div><div><label>Fecha de ingreso *</label><input id="f-ing" type="date" value="' + esc(e.fechaIngreso || (!nuevo ? ingresoDe(raiz, e) : '')) + '"></div></div>'
       + '<div class="g2"><div><label>Puesto de trabajo *</label><input id="f-cargo" value="' + esc(e.cargo) + '"></div><div><label>Departamento *</label><select id="f-dep">' + opts(DEPTOS[raiz], e.departamento, '— Elegir —') + '</select></div></div>'
-      + '<label>Horario de trabajo</label><input id="f-hor" placeholder="Ej: Lunes a viernes 7:00 a 16:00, sábado 7:00 a 11:00" value="' + esc(e.horario) + '">'
+      + '<label>Horario de trabajo</label><input id="f-hor" placeholder="Ej: Lunes a viernes 7:00 a 16:00, sábado 7:00 a 11:00" value="' + esc(e.horario) + '">' + (permisoRol === 'planilla' ? '' : horarioCampos(nuevo ? null : raiz, e))
       + '<div class="g2"><div><label>Tipo de contrato</label><select id="f-ctt">' + opts(['Permanente', 'Temporal', 'Por obra', 'Por servicios'], ct.tipo, '—') + '</select></div><div><label>Contrato vence (si aplica)</label><input id="f-ctv" type="date" value="' + esc(ct.vence) + '"></div></div>'
       + '<h4>Pago</h4>'
       + '<label>Empresa en RRHH (la que paga, según el Excel de RRHH)</label><select id="f-ep"><option value="">La misma empresa de la ficha</option>' + EMPRESAS.map(function(E){ return '<option value="' + E.raiz + '"' + (e.empresaPlanilla === E.raiz ? ' selected' : '') + '>' + E.nombre + '</option>'; }).join('') + '</select>'
@@ -835,6 +835,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       if(!d.departamento) falta.push('departamento');
       if(d.correo && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.correo)) falta.push('correo válido');
       if(falta.length){ alert('Falta o está incompleto:\n• ' + falta.join('\n• ')); return; }
+      var _hor = permisoRol === 'planilla' ? undefined : horarioLeer(w); if(_hor === false) return;   // (2026-12-10) horario laboral
       var dup = lista(D[r].empleados).find(function(x){ return x.id !== e.id && x.activo !== false && norm(x.codigo) === norm(d.codigo); });
       if(dup){ alert('El código ' + d.codigo + ' ya lo tiene ' + dup.nombreCompleto + ' en ' + nomEmp(r) + '.'); return; }
       var mismaId = lista(D[r].empleados).find(function(x){ return x.id !== e.id && soloDig(x.identidad) === soloDig(d.identidad); });
@@ -853,7 +854,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       var bt = w.querySelector('[data-ok]'); bt.disabled = true; bt.textContent = 'Guardando…';
       escribir(r, 'empleados/' + id, reg, nuevo ? null : e).then(function(){
         if(nuevo && isFinite(sal) && sal > 0){ var hk = nuevoId('s_'), pv = { salario: sal, historial: {} }; pv.historial[hk] = { vigencia: d.fechaIngreso, nuevo: sal, anterior: null, nota: 'Salario de ingreso', ts: Date.now() }; return db().ref('rrhh/' + r + '/priv/' + id).set(pv); }
-      }).then(function(){ w.remove(); aviso('Ficha guardada ✓'); if(alTerminar) alTerminar(r, reg); else { ui.ficha = { raiz: r, id: id, ts: Date.now() }; pintar(); } })
+      }).then(function(){ if(permisoRol !== 'planilla' && w.querySelector('#f-hlv1')) return horarioGuardar(r, id, _hor || null); }).then(function(){ w.remove(); aviso('Ficha guardada ✓'); if(alTerminar) alTerminar(r, reg); else { ui.ficha = { raiz: r, id: id, ts: Date.now() }; pintar(); } })
         .catch(function(er){ bt.disabled = false; bt.textContent = '💾 Guardar'; aviso('No se guardó: ' + er.message, true); });
     });
     var idEl = w.querySelector('#f-id'); idEl.addEventListener('input', function(){ this.value = fmtId(this.value); });
@@ -2371,6 +2372,47 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   function hegTit(per){ var x = hegQ(per); if(!x) return String(per || ''); var ult = new Date(x.y, x.m, 0).getDate(); return (x.q === 2 ? 'del 16 al ' + ult : 'del 1 al 15') + ' de ' + MESES[x.m - 1] + ' ' + x.y; }
   function hegNombre(per){ return 'Horas extras trabajadas ' + hegTit(per) + '.xlsx'; }
   function hegManual(f){ return !!f && !f.heGer && (parseFloat(f.horasExtras) || 0) > 0; }   // horas extras escritas a mano (o del Excel de Elia)
+  // ══ (2026-12-10, Miguel) HORARIO LABORAL EN LA FICHA ══ «Estos campos deberían existir en la ficha de empleado de RRHH y de ahí tomar referencias
+  // para las llegadas tarde». Es el MISMO horario que Gerencia llena para las horas extras (rrhh/horasExtrasGer/horarios/<raíz>/<id> =
+  // { lv: { entra, sale }, sab: { entra, sale } | null }, reglas v7: Gerencia y RRHH): se ve y se edita aquí y NEXO Marcaje lo usa para las llegadas
+  // tarde. Un solo dato para los dos (no se copia). El texto libre «Horario de trabajo» se queda como estaba.
+  var HORL = {}, HORL_OK = false;
+  function escucharHorarios(){ if(permisoRol === 'planilla' || !db()) return; db().ref('rrhh/horasExtrasGer/horarios').on('value', function(s){ HORL = s.val() || {}; HORL_OK = true; pintar(); }, function(er){ HORL_OK = true; console.warn('horarios', er && er.code); }); }
+  function horarioDe(raiz, id){ var h = (HORL[raiz] || {})[id]; return h && h.lv ? h : null; }
+  function hlMin(h){ var m = /^(\d{1,2}):(\d{2})$/.exec(String(h || '').trim()); return m ? (+m[1]) * 60 + (+m[2]) : NaN; }
+  function hlTxt(h){ var m = hlMin(h); if(!isFinite(m)) return ''; var hh = Math.floor(m / 60), mm = m % 60; return (hh % 12 || 12) + ':' + (mm < 10 ? '0' : '') + mm + (hh < 12 ? ' am' : ' pm'); }
+  function horarioTxt(h){ return h && h.lv ? 'Lunes a viernes ' + hlTxt(h.lv.entra) + ' a ' + hlTxt(h.lv.sale) + (h.sab ? ' · Sábado ' + hlTxt(h.sab.entra) + ' a ' + hlTxt(h.sab.sale) : ' · No labora sábado') : ''; }
+  // hora escrita a mano → 'HH:MM' (24 h) · '' vacía · null no se entiende (igual que en Gerencia): 17:30 · 1730 · 17 · 5:30 pm
+  function hlHora(t){ t = String(t == null ? '' : t).trim().toLowerCase().replace(/\s+/g, ''); if(!t) return '';
+    var ap = /(a\.?m\.?|p\.?m\.?)$/.exec(t), h, m, x; if(ap) t = t.slice(0, -ap[1].length);
+    if((x = /^(\d{1,2})[:.h,](\d{1,2})$/.exec(t))){ h = +x[1]; m = +x[2]; } else if(/^\d{1,4}$/.test(t)){ if(t.length <= 2){ h = +t; m = 0; } else { h = +t.slice(0, t.length - 2); m = +t.slice(-2); } } else return null;
+    if(ap){ if(h < 1 || h > 12) return null; if(ap[1][0] === 'p' && h < 12) h += 12; if(ap[1][0] === 'a' && h === 12) h = 0; }
+    if(h > 23 || m > 59) return null; return (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m; }
+  document.addEventListener('change', function(ev){ var el = ev.target; if(!el || !el.getAttribute || !el.getAttribute('data-hlhora')) return; var r = hlHora(el.value); if(r) el.value = r; });
+  function horarioCampos(raiz, e){
+    var h = (raiz && e && e.id && horarioDe(raiz, e.id)) || {}, lv = h.lv || {}, sb = h.sab || {};
+    var t = function(id, v){ return '<input type="text" inputmode="numeric" autocomplete="off" placeholder="ej. 07:30" data-hlhora="1" id="' + id + '" value="' + esc(v || '') + '">'; };
+    return '<label>🕒 Horario laboral <span style="font-weight:400;color:#7a8394;text-transform:none">(el mismo de Gerencia · horas extras y llegadas tarde)</span></label>'
+      + '<div class="g2"><div><div style="font-size:11.5px;color:#7a8394;margin-bottom:2px;text-transform:none">Lunes a viernes: entrada</div>' + t('f-hlv1', lv.entra) + '</div><div><div style="font-size:11.5px;color:#7a8394;margin-bottom:2px;text-transform:none">Lunes a viernes: salida</div>' + t('f-hlv2', lv.sale) + '</div></div>'
+      + '<div class="g2"><div><div style="font-size:11.5px;color:#7a8394;margin-bottom:2px;text-transform:none">Sábado: entrada</div>' + t('f-hsa1', sb.entra) + '</div><div><div style="font-size:11.5px;color:#7a8394;margin-bottom:2px;text-transform:none">Sábado: salida</div>' + t('f-hsa2', sb.sale) + '</div></div>'
+      + '<div style="font-size:11px;color:#7a8394;margin:2px 0 6px">Hora en 24 h (17:30 o 1730) o con am/pm (5:30 pm). Sábado vacío = no labora sábado.</div>';
+  }
+  // lee los campos: undefined = sin horario · false = hay un error (ya avisado) · objeto = horario
+  function horarioLeer(w){
+    if(!w.querySelector('#f-hlv1')) return undefined;
+    var mal = [], v = function(id, nom){ var el = w.querySelector('#' + id), r = hlHora(el ? el.value : ''); if(r === null){ mal.push(nom + ' («' + el.value + '»)'); return ''; } if(el) el.value = r; return r; };
+    var a = v('f-hlv1', 'entrada de lunes a viernes'), b = v('f-hlv2', 'salida de lunes a viernes'), c = v('f-hsa1', 'entrada del sábado'), d = v('f-hsa2', 'salida del sábado');
+    if(mal.length){ alert('Horario laboral: no entiendo la hora de ' + mal.join(', ') + '. Escríbela como 17:30, 1730 o 5:30 pm.'); return false; }
+    if(!a && !b && !c && !d) return undefined;
+    if(!a || !b){ alert('Horario laboral: escribe la entrada y la salida de lunes a viernes.'); return false; }
+    if(hlMin(b) <= hlMin(a)){ alert('Horario laboral: la salida de lunes a viernes debe ser después de la entrada.'); return false; }
+    if((c && !d) || (!c && d)){ alert('Horario laboral: escribe la entrada y la salida del sábado, o deja las dos vacías si no labora sábado.'); return false; }
+    if(c && hlMin(d) <= hlMin(c)){ alert('Horario laboral: la salida del sábado debe ser después de la entrada.'); return false; }
+    return { lv: { entra: a, sale: b }, sab: c ? { entra: c, sale: d } : null };
+  }
+  // guarda (o quita, con null) el horario; solo si cambió
+  function horarioGuardar(raiz, id, h){ var antes = horarioDe(raiz, id); h = h || null; if(JSON.stringify(antes || null) === JSON.stringify(h)) return Promise.resolve();
+    return db().ref('rrhh/horasExtrasGer/horarios/' + raiz + '/' + id).set(h).then(function(){ if(!HORL[raiz]) HORL[raiz] = {}; if(h) HORL[raiz][id] = h; else delete HORL[raiz][id]; }); }
   function escucharHEG(){ if(permisoRol === 'planilla' || !db()) return; db().ref('rrhh/horasExtrasGer/indice').on('value', function(s){ HEG.indice = s.val() || {}; HEG.ok = true; pintar(); }, function(er){ HEG.ok = true; console.warn('horasExtrasGer', er && er.code); }); }
   function hegDe(per){ var x = HEG.indice[per]; return x && x.filas ? x : null; }
   function hegFilas(x){ return lista(x.filas).map(function(f){ return { raiz: f.raiz, nombre: f.nombre, h: { h25: r2(f.h25), h50: r2(f.h50), h75: r2(f.h75), h100: r2(f.h100) } }; }); }
