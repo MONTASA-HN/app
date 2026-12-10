@@ -619,3 +619,36 @@ Resultado de NX-COM-0017, con las decisiones del propietario:
 4. **Ficha del equipo.** La toma semanal solo sube el horómetro de la ficha, revisándolo dentro de una transacción con el valor que tiene la base en ese momento. Si la ficha ya tiene un horómetro mayor (por ejemplo, de una orden técnica), la toma se guarda sin preguntar y la ficha se queda como está. «¿Cambio de reloj?» solo se pregunta cuando la lectura baja frente a su toma semanal anterior; si se confirma, la ficha baja con la regla vigente (solo Gerencia o Supervisión). El total del listado no cuenta los equipos con cambio de reloj y lo dice debajo. La toma mensual no cambió.
 5. **Dato histórico.** Con autorización del propietario («El 59 fue cambio de reloj»), se marcó como cambio de reloj la lectura de MT-59 en la toma del 30/11 (de 13,813.2 a 40.4 h), con respaldo previo; ningún otro dato cambió. La toma del 16/11 queda «Sin toma anterior» por ser la primera.
 6. **Verificación.** Se probó con datos ficticios (35/35): toma anterior de 1,200 h, lectura física de 1,235 h y ficha subida a 1,240 h por una orden técnica antes de digitar, con diferencial de 35 h y la ficha en 1,240 h sin preguntar. También: una semana sin toma, un equipo sin historial, varios equipos de un cliente con referencias distintas, una toma digitada con retraso, dos tomas en la misma semana y la ficha subida por otra persona mientras se guardaba. Las pruebas de MONHAGRO siguen pasando (124/124).
+
+### NX-COM-0020
+
+- **Fecha y hora:** 2026-12-10T15:47:56-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Reporte de daño independiente por equipo en Logística MH → Cobro.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONHACO_Logistica.html`; referencia de formato «Control de Daños a Equipos», GM-FO-28, versión 01.
+- **Requiere autorización del propietario:** Sí, antes de publicar en producción.
+
+**Contenido**
+
+Miguel solicita implementar **Reporte de daño** como opción dentro de **Logística MONHACO → Cobro**. Debe ser una inspección independiente, un reporte por equipo inspeccionado, sin requerir una orden de entrega, retiro ni un recibo de cobro. Reutiliza la navegación de Cobro y el estilo de Logística MH.
+
+1. **Cliente y equipo.** Usa la lista de clientes que ya tiene NEXO. Al seleccionar un cliente, ofrece únicamente sus equipos según la relación vigente en NEXO. Si se cambia el cliente, limpia la selección del equipo y su modelo. Cuando se selecciona el equipo, toma automáticamente el modelo de su ficha. Conserva en el reporte la identificación del cliente y del equipo, su número y modelo al momento de la inspección. Incluye los demás campos del GM-FO-28: fecha, área, horómetro actual y horómetro próximo. Usa los datos existentes cuando correspondan y permite registrar los que falten conforme al flujo acordado.
+2. **Contenido del GM-FO-28.** Respeta el orden de las ocho secciones y conserva los puntos del formato y el campo **Comentarios**. Referencia de las capturas:
+   - **Condiciones Generales:** limpieza, etiquetas de seguridad, serie y placas de carga, extintor.
+   - **Sistema Eléctrico y Batería:** estado general, nivel de electrolito si aplica, tipo/estado de batería, cables y conectores, olor a quemado o sobrecalentamiento, cantidad de baterías.
+   - **Cargadores de Batería:** toma eléctrica, cable y enchufe, ventilación, indicadores de carga, ciclo de carga y registro de mantenimiento.
+   - **Sistema de Elevación:** mástil, deslizamiento de cadenas y guías, tensión y lubricación, fugas de cilindros, elevación/descenso, horquillas y seguros.
+   - **Llantas / Ruedas:** desgaste y cortes, presión si aplica, grietas y tornillos flojos.
+   - **Sistema de Dirección y Frenado:** dirección, freno de servicio, freno de estacionamiento y fugas en líneas hidráulicas de freno.
+   - **Mandos y Controles:** encendido, palancas, bocina, luces, alarma de reversa y tablero.
+   - **Prueba en Marcha:** arranque, avance y retroceso, punto de prueba de elevación del formato, inclinación y desplazamiento lateral si aplica.
+   Usa en la captura móvil una distinción clara entre conforme, con daño, no aplica y aún sin revisar. Consulta el formato original con Miguel si falta algún texto de las capturas; conserva la redacción de los puntos en el formulario y PDF.
+3. **Tres firmas.** Conserva las del Excel: **Técnico**, **Jefe de área** y **Jefe de planta**. Reutiliza la captura con el dedo, limpieza del trazo, validación de firma vacía y mecanismo de guardado de las firmas de Horómetros. Las firmas deben guardarse en su propio reporte y mostrarse al volver a abrirlo, sin escribirlas en los registros de Horómetros. Si el mecanismo vigente no define qué pasa con firmas aún pendientes en este reporte, confirma ese punto con Miguel antes de decidirlo.
+4. **PDF y compartir.** Reproduce el formato GM-FO-28 con el encabezado, datos de equipo, resultados, comentarios y las tres firmas registradas. Agrega **Compartir PDF** con las consideraciones del flujo actual de NEXO: usa el menú nativo para compartir el archivo PDF cuando el dispositivo lo permita; si no, conserva la opción de abrirlo o descargarlo. Maneja la cancelación y los errores como en los reportes actuales y verifica que firmas y comentarios queden legibles en el archivo final.
+5. **Guardar y probar.** Mantén el reporte consultable por equipo en MONHACO y los cobros existentes operativos. Con datos ficticios, prueba dos clientes con equipos distintos, el cambio de cliente, el modelo tomado de la ficha, el guardado y consulta de dos reportes independientes, las tres firmas táctiles y la opción de compartir o descargar el PDF. Muestra el resultado a Miguel antes de publicar.
