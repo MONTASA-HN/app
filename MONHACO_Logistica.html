@@ -241,7 +241,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='6fd5175a37f6';
+  var APP_VERSION='5784d73cadf4';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -4596,5 +4596,403 @@ try{ document.getElementById('hdr-logo').src = _LOGO_MONTASA_B64; }catch(e){}
     listo: function(){ return idxOk && !sinPermiso; }, _idx: function(){ return idx; } };
 })();
 </script>
+<!-- REPORTE DE DAÑO (solo MONHACO) -->
+<script>
+// ══ REPORTE DE DAÑO · GM-FO-28 «Control de Daños a Equipos» (2026-12-10, NX-COM-0020; Miguel: «Sí, empiézalo») ══════════════════════
+// Dentro de Cobro: pestaña «🔍 Reportes de daño» al lado de los reportes de cobro. Inspección INDEPENDIENTE por equipo (sin orden de
+// entrega/retiro ni recibo de cobro). Cliente de la lista de NEXO → solo SUS equipos (relación cliente de la ficha) → modelo de la ficha.
+// Decisiones de Miguel (10/12): se guarda aunque falten firmas (los jefes firman después; el PDF dice «Pendiente»); solo MONHACO (en
+// MONHAGRO este bloque se quita al armar, dev/crear_monhagro.js); número propio RD-0001 (contador lastCorrelativo_RD con transacción,
+// como el RC: dos teléfonos que guardan a la vez reciben números distintos y un reintento sin señal no duplica el reporte).
+//   <raíz>/danos/<id> = { id, correlativo, fecha, cliente, equipoId, equipoCodigo, tipo, marca, modelo, serie, area, horoActual, horoProximo,
+//     tecnico, jefeArea, jefePlanta, items: { <sección>: { <punto>: 'ok' | 'dano' | 'na' } }, cantBaterias, comentarios,
+//     firmas: { tecnico, area, planta } (imagen), firmasEn: { … }, ts, creadoPor, editadoTs }
+// Los puntos, su redacción y su orden son los del Excel «Control de Daños a Equipos» (GM-FO-28) que mandó Miguel. Sin marca = «sin revisar». Las firmas usan el mismo recuadro (girado en
+// teléfono, validación de firma vacía) y la misma limpieza (_firmaLigera) que las firmas de Horómetros, guardadas en ESTE reporte.
+(function(){
+  'use strict';
+  if(typeof window.renderCobros !== 'function' || window._rdListo) return; window._rdListo = true;
+  var RAIZ = 'monhaco', NODO = RAIZ + '/danos', CONTADOR = RAIZ + '/lastCorrelativo_RD';
+  // (10/12) Redacción EXACTA del Excel «Control de Daños a Equipos» que mandó Miguel (secciones 1–4 a la izquierda y 5–8 a la derecha).
+  var SECC = [
+    { k: 'gen', t: 'Condiciones Generales', p: [['limpieza', 'Limpieza general del montacargas (sin grasa, aceite o restos de materiales).'], ['etiquetas', 'Etiquetas de seguridad y advertencia legibles.'], ['serie', 'Número de serie y placas de carga visibles.'], ['extintor', 'Extintor de incendios en buen estado.']] },
+    { k: 'ele', t: 'Sistema Eléctrico y Batería', p: [['estado', 'Estado general de la batería (sin grietas, sin fugas).'], ['electrolito', 'Nivel de electrolito correcto (si es batería de plomo-ácido).'], ['tipo', 'Bateria de litio, plomo o 12 voltios en buen estado.'], ['cables', 'Cables y conectores en buen estado (sin cortes, peladuras o calentamientos).'], ['quemado', 'Verificar que no haya olor a quemado ni sobrecalentamientos.'], ['cantidad', 'Cantidad de bateria por equipo.', 'num']] },
+    { k: 'car', t: 'Cargadores de Batería', p: [['toma', 'Conexión eléctrica correcta (toma de corriente en buen estado).'], ['cable', 'Cable de alimentación y enchufe sin daños.'], ['ventilacion', 'Ventilación del cargador despejada y libre de polvo.'], ['indicadores', 'Indicadores/luz de carga funcionando (LEDs, display).'], ['ciclo', 'Ciclo de carga completo sin alarmas ni sobrecalentamientos.'], ['registro', 'Registro de mantenimiento actualizado.']] },
+    { k: 'elv', t: 'Sistema de Elevación', p: [['mastil', 'Estado de mástil (sin grietas, deformaciones o soldaduras rotas).'], ['cadenas', 'Deslizamiento suave de las cadenas y guías.'], ['tension', 'Tensado y lubricación de cadenas correcto.'], ['fugas', 'Cilindros hidráulicos sin fugas.'], ['elevacion', 'Funcionamiento suave al elevar y descender.'], ['horquillas', 'Horquillas sin fisuras ni dobleces, seguros de retención presentes.']] },
+    { k: 'lla', t: 'Llantas / Ruedas', p: [['desgaste', 'Neumáticos sin desgaste excesivo ni cortes.'], ['presion', 'Presión de inflado correcta (si aplica).'], ['grietas', 'Llantas sin grietas ni tornillos flojos.']] },
+    { k: 'dir', t: 'Sistema de Dirección y Frenado', p: [['direccion', 'Dirección suave y sin juego excesivo.'], ['servicio', 'Freno de servicio funcional y sin ruidos anormales.'], ['estacionamiento', 'Freno de estacionamiento funcional.'], ['fugas', 'No hay fugas en líneas hidráulicas de freno.']] },
+    { k: 'man', t: 'Mandos y Controles', p: [['encendido', 'Llave de encendido / botón de arranque en buen estado.'], ['palancas', 'Palancas de control, responden correctamente.'], ['bocina', 'Bocina funcional.'], ['luces', 'Luces de trabajo (delanteras, traseras) y luz estroboscópica en orden.'], ['alarma', 'Alarma de reversa audible.'], ['tablero', 'Display del tablero (nivel de batería, indicadores de falla) operativo.']] },
+    { k: 'mar', t: 'Prueba en Marcha', p: [['arranque', 'Arranque sin fallas ni ruidos extraños.'], ['avance', 'Comprobación de avance y retroceso sin tirones.'], ['elevacion', 'Prueba de elevación con carga nominal.'], ['inclinacion', 'Prueba de inclinación y desplazamiento lateral (si aplica).']] }
+  ];
+  var FIRMAS = [['tecnico', 'Técnico'], ['area', 'Jefe de área'], ['planta', 'Jefe de planta']];
+  var EST = { ok: ['✓', 'Conforme'], dano: ['✗', 'Con daño'], na: ['N/A', 'No aplica'] };
+  var RD = { data: {}, sub: 'rc', q: '', tec: null }, F = null, guardando = false;
+  try{ RD.tec = JSON.parse(localStorage.getItem('nx_rd_tec') || 'null'); }catch(e){}
+  var esc = function(t){ return (typeof _hcEsc === 'function') ? _hcEsc(t) : String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var db = function(){ return window._fbDB; };
+  var hoyIso = function(){ var d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+  var fDia = function(iso){ var a = String(iso || '').split('-'); return a.length === 3 ? a[2] + '/' + a[1] + '/' + a[0] : (iso || ''); };
+  var num = function(c){ var m = /(\d+)\s*$/.exec(String(c || '')); return m ? parseInt(m[1], 10) : 0; };
+  var lista = function(){ var d = RD.data || {}; return Object.keys(d).map(function(k){ return d[k]; }).filter(function(r){ return r && r.id; }); };
+  var buscar = function(id){ return lista().filter(function(r){ return r.id === id; })[0]; };
+  var conTiempo = function(p, ms){ return new Promise(function(ok, mal){ var t = setTimeout(function(){ mal(new Error('sin-senal')); }, ms); p.then(function(v){ clearTimeout(t); ok(v); }, function(e){ clearTimeout(t); mal(e); }); }); };
+  var espera = function(){ return window.__rdEspera || 12000; };   // (las pruebas lo acortan)
+  function equiposDe(cli){ return (DB.equipos || []).filter(function(e){ return e && !e.esGenerico && !e.esVehiculo && String(e.cliente || '').trim() === cli; })
+    .sort(function(a, b){ return String(a.codigo || '').localeCompare(String(b.codigo || ''), undefined, { numeric: true }); }); }
+  function clientes(){ var c = {}; (DB.equipos || []).forEach(function(e){ var n = e && !e.esGenerico && !e.esVehiculo && String(e.cliente || '').trim(); if(n) c[n] = (c[n] || 0) + 1; });
+    return Object.keys(c).sort(function(a, b){ return a.localeCompare(b, 'es'); }).map(function(n){ return { n: n, c: c[n] }; }); }
+  function conteo(r){ var o = { ok: 0, dano: 0, na: 0, sin: 0, total: 0, danos: [] }, it = r.items || {};
+    SECC.forEach(function(s){ s.p.forEach(function(p){ o.total++; if(p[2] === 'num'){ if(String(r.cantBaterias == null ? '' : r.cantBaterias).trim() !== '') o.ok++; else o.sin++; return; }
+      var v = (it[s.k] || {})[p[0]]; if(v === 'ok' || v === 'dano' || v === 'na') o[v]++; else o.sin++; if(v === 'dano') o.danos.push(s.t + ': ' + p[1]); }); });
+    return o; }
+  function nFirmas(r){ var f = r.firmas || {}; return FIRMAS.filter(function(x){ return f[x[0]]; }).length; }
+
+  // ── estilos ──
+  var css = document.createElement('style'); css.id = 'rd-css';
+  css.textContent = '.rd-ov{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:800;display:flex;align-items:center;justify-content:center;padding:12px}'
+    + '.rd-caja{background:#fff;border-radius:14px;max-width:560px;width:100%;max-height:92vh;overflow:auto;padding:16px;box-sizing:border-box;color:#1d2433}'
+    + '.rd-tit{font-weight:800;color:#1f3864;font-size:16px;margin-bottom:2px}.rd-sub{font-size:12px;color:#888;margin-bottom:12px}'
+    + '.rd-c{margin-bottom:10px;min-width:0}.rd-c label{display:block;font-size:11px;font-weight:700;color:#555;text-transform:uppercase;letter-spacing:.4px;margin-bottom:4px}'
+    + '.rd-c input,.rd-c select,.rd-c textarea{width:100%;box-sizing:border-box;padding:11px;border:1px solid #ccc;border-radius:8px;font-size:14px;background:#fff;font-family:inherit;color:#1d2433}'
+    + '.rd-c input[readonly]{background:#f3f5f8;color:#475467}.rd-g2{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}'
+    + '.rd-ley{display:flex;flex-wrap:wrap;gap:6px 10px;font-size:11.5px;color:#475467;margin:8px 0 2px;align-items:center}'
+    + '.rd-sec{border:1px solid #e2e0d8;border-radius:12px;margin:10px 0;overflow:hidden}'
+    + '.rd-sh{display:flex;align-items:center;gap:8px;padding:9px 10px 9px 12px;background:#f4f6fa;font-weight:800;color:#1f3864;font-size:14px}'
+    + '.rd-sh .rd-prog{margin-left:auto;font-size:11.5px;font-weight:700;color:#667085;white-space:nowrap}'
+    + '.rd-todo{font-size:11.5px;font-weight:700;border:1px solid #9ad3a8;background:#eaf7ee;color:#1a7a3a;border-radius:8px;padding:5px 8px;cursor:pointer;white-space:nowrap}'
+    + '.rd-it{display:flex;align-items:center;gap:6px;padding:7px 8px 7px 10px;border-top:1px solid #f0efe9;border-left:4px solid #f5b400;background:#fffdf5}'
+    + '.rd-it.ok{border-left-color:#1a7a3a;background:#f4fbf6}.rd-it.dano{border-left-color:#b42318;background:#fdf1f0}.rd-it.na{border-left-color:#98a2b3;background:#f7f8fa}'
+    + '.rd-t{flex:1;min-width:0;font-size:13.5px;line-height:1.25}.rd-t small{display:block;font-size:10.5px;font-weight:700;color:#b54708;margin-top:1px}'
+    + '.rd-it.ok .rd-t small{color:#1a7a3a}.rd-it.dano .rd-t small{color:#b42318}.rd-it.na .rd-t small{color:#667085}'
+    + '.rd-b{border:1.5px solid #d0d5dd;background:#fff;border-radius:8px;min-width:42px;height:38px;font-size:14px;font-weight:800;cursor:pointer;color:#475467;padding:0 6px;flex:none}'
+    + '.rd-b.on-ok{background:#1a7a3a;border-color:#1a7a3a;color:#fff}.rd-b.on-dano{background:#b42318;border-color:#b42318;color:#fff}.rd-b.on-na{background:#667085;border-color:#667085;color:#fff}'
+    + '.rd-num{width:84px!important;flex:none;padding:8px!important;text-align:center}'
+    + '.rd-tag{display:inline-block;padding:2px 8px;border-radius:10px;font-size:11px;font-weight:700;white-space:nowrap}'
+    + '.rd-btn{flex:1;padding:12px;border:none;border-radius:8px;font-weight:800;cursor:pointer;font-size:14px}'
+    + '.rd-pest{display:flex;gap:8px;margin-bottom:12px}.rd-pest button{flex:1;padding:11px 8px;border-radius:10px;border:1.5px solid #1f3864;background:#fff;color:#1f3864;font-weight:800;font-size:13.5px;cursor:pointer}'
+    + '.rd-pest button.on{background:#1f3864;color:#fff}'
+    + '.rd-card{background:var(--surface,#fff);border:1px solid var(--border2,#e2e0d8);border-left:3px solid #1f3864;border-radius:10px;padding:11px 13px;margin-bottom:8px;cursor:pointer}'
+    + '.rd-fslot{border:1.5px dashed #ccc;border-radius:10px;background:#fff;padding:18px 10px;cursor:pointer;text-align:center;color:#888;font-size:13px;font-weight:600}'
+    + '.rd-fslot.ok{border:1.5px solid #27ae60;padding:6px}.rd-fslot img{max-width:100%;max-height:80px;object-fit:contain}';
+  document.head.appendChild(css);
+
+  // ── pestañas dentro de Cobro ──
+  var orig = window.renderCobros;
+  window.renderCobros = function(contId){
+    if(contId !== 'rc-cont') return orig.apply(this, arguments);
+    var cont = document.getElementById(contId); if(!cont) return;
+    if(RD.sub === 'rd') pintarLista(cont); else orig.apply(this, arguments);
+    var p = document.createElement('div'); p.className = 'rd-pest'; p.id = 'rd-pest';
+    p.innerHTML = '<button data-rdsub="rc" class="' + (RD.sub === 'rc' ? 'on' : '') + '">💰 Cobros</button><button data-rdsub="rd" class="' + (RD.sub === 'rd' ? 'on' : '') + '">🔍 Reportes de daño</button>';
+    cont.insertBefore(p, cont.firstChild);
+  };
+  document.addEventListener('click', function(e){ var b = e.target.closest && e.target.closest('[data-rdsub]'); if(!b) return; RD.sub = b.getAttribute('data-rdsub'); window.renderCobros('rc-cont'); window.scrollTo(0, 0); });
+
+  // ── lista ──
+  function cardHTML(r){
+    var o = conteo(r), nf = nFirmas(r);
+    return '<div class="rd-card" data-rdver="' + esc(r.id) + '">'
+      + '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:4px">'
+      + '<span class="rd-tag" style="font-family:monospace;background:#e8edf5;color:#1f3864">' + esc(r.correlativo) + '</span>'
+      + (o.dano ? '<span class="rd-tag" style="background:#fdecea;color:#b42318">✗ ' + o.dano + ' con daño</span>' : (o.sin < o.total ? '<span class="rd-tag" style="background:#e5f7e0;color:#1a5c1a">✓ Sin daños</span>' : ''))
+      + (o.sin ? '<span class="rd-tag" style="background:#fff4d6;color:#8a5a00">' + o.sin + ' sin revisar</span>' : '')
+      + '<span class="rd-tag" style="background:' + (nf === 3 ? '#e5f7e0;color:#1a5c1a' : '#fdead9;color:#8a4800') + '">✍️ Firmas ' + nf + '/3</span></div>'
+      + '<div style="font-size:13.5px;font-weight:700">' + esc(r.equipoCodigo || '—') + (r.modelo ? ' · ' + esc(r.modelo) : '') + ' · 👤 ' + esc(r.cliente || '—') + '</div>'
+      + '<div style="font-size:11px;color:#888;margin-top:3px">📅 ' + esc(fDia(r.fecha)) + (r.area ? ' · ' + esc(r.area) : '') + (r.tecnico ? ' · 👷 ' + esc(r.tecnico) : '') + '</div></div>';
+  }
+  function filtrados(){ var q = String(RD.q || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+    return lista().filter(function(r){ if(!q) return true; return [r.correlativo, r.equipoCodigo, r.modelo, r.serie, r.cliente, r.area, r.tecnico].join(' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().indexOf(q) >= 0; })
+      .sort(function(a, b){ return num(b.correlativo) - num(a.correlativo); }); }
+  function pintarLista(cont){
+    cont.innerHTML = '<button data-rdnuevo="1" style="width:100%;padding:13px;background:#1f3864;color:#fff;border:none;border-radius:10px;font-weight:800;cursor:pointer;font-size:14px;margin-bottom:10px">➕ Nuevo reporte de daño</button>'
+      + '<input id="rd-q" type="search" value="' + esc(RD.q) + '" placeholder="Buscar por equipo, cliente, modelo o número…" style="width:100%;box-sizing:border-box;padding:11px;border:1px solid var(--border2,#ccc);border-radius:8px;font-size:14px;margin-bottom:10px">'
+      + '<div id="rd-lista"></div>';
+    pintarFilas();
+  }
+  function pintarFilas(){ var l = document.getElementById('rd-lista'); if(!l) return; var L = filtrados();
+    l.innerHTML = L.length ? L.map(cardHTML).join('') : '<div style="color:#888;font-size:13px;text-align:center;padding:16px 0">' + (lista().length ? 'Ningún reporte coincide con la búsqueda' : 'Sin reportes de daño') + '</div>'; }
+  document.addEventListener('input', function(e){ if(e.target && e.target.id === 'rd-q'){ RD.q = e.target.value; pintarFilas(); } });
+  document.addEventListener('click', function(e){ var t = e.target.closest && e.target.closest('[data-rdnuevo],[data-rdver]'); if(!t || !document.getElementById('rc-cont').contains(t)) return;
+    if(t.hasAttribute('data-rdnuevo')) abrirForm(null); else ver(t.getAttribute('data-rdver')); });
+
+  // ── base: reportes y técnicos ──
+  function escuchar(){
+    if(!db()){ setTimeout(escuchar, 500); return; }
+    db().ref(NODO).on('value', function(s){ RD.data = s.val() || {};
+      var a = document.activeElement; if(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) return;
+      var rc = document.getElementById('rc-cont'); if(RD.sub === 'rd' && rc && rc.style.display !== 'none' && !document.querySelector('.rd-ov')) window.renderCobros('rc-cont');
+      var vo = document.getElementById('rd-ver'); if(vo) ver(vo.getAttribute('data-id'), true); }, function(){});
+  }
+  escuchar();
+  function cargarTecnicos(){
+    if(!db()) return Promise.resolve();
+    return db().ref(RAIZ + '/rrhh/plantilla').once('value').then(function(s){ var v = s.val() || {};
+      var L = Object.keys(v).map(function(k){ return v[k]; }).filter(function(p){ return p && p.n && (p.roles || []).indexOf('tec') >= 0; }).map(function(p){ return p.n; })
+        .filter(function(n, i, a){ return a.indexOf(n) === i; }).sort(function(a, b){ return a.localeCompare(b, 'es'); });
+      if(L.length){ RD.tec = L; try{ localStorage.setItem('nx_rd_tec', JSON.stringify(L)); }catch(e){} } }, function(){});
+  }
+
+  // ── formulario ──
+  function itemHTML(s, p){
+    var k = s.k + '.' + p[0];
+    if(p[2] === 'num'){ var v = F.cantBaterias == null ? '' : F.cantBaterias, okn = String(v).trim() !== '';
+      return '<div class="rd-it' + (okn ? ' ok' : '') + '" data-rdit="' + k + '"><div class="rd-t">' + esc(p[1]) + '<small>' + (okn ? 'Anotado' : 'Sin revisar') + '</small></div>'
+        + '<input class="rd-num" id="rd-cant" type="number" min="0" step="1" inputmode="numeric" value="' + esc(v) + '" placeholder="0"></div>'; }
+    var e = (F.items[s.k] || {})[p[0]] || '';
+    return '<div class="rd-it ' + e + '" data-rdit="' + k + '"><div class="rd-t">' + esc(p[1]) + '<small>' + (e ? EST[e][1] : 'Sin revisar') + '</small></div>'
+      + ['ok', 'dano', 'na'].map(function(x){ return '<button type="button" class="rd-b' + (e === x ? ' on-' + x : '') + '" data-rdset="' + k + '" data-v="' + x + '" title="' + EST[x][1] + '">' + EST[x][0] + '</button>'; }).join('') + '</div>';
+  }
+  function secHTML(s){
+    var rev = s.p.filter(function(p){ return p[2] === 'num' ? String(F.cantBaterias == null ? '' : F.cantBaterias).trim() !== '' : !!(F.items[s.k] || {})[p[0]]; }).length;
+    return '<div class="rd-sec" data-rdsec="' + s.k + '"><div class="rd-sh"><span>' + (SECC.indexOf(s) + 1) + '. ' + esc(s.t) + '</span><span class="rd-prog">' + rev + '/' + s.p.length + '</span>'
+      + (rev < s.p.length ? '<button type="button" class="rd-todo" data-rdtodo="' + s.k + '">✓ Resto conforme</button>' : '') + '</div>' + s.p.map(function(p){ return itemHTML(s, p); }).join('') + '</div>';
+  }
+  function repintarSec(k){ var s = SECC.filter(function(x){ return x.k === k; })[0], el = document.querySelector('[data-rdsec="' + k + '"]'); if(s && el) el.outerHTML = secHTML(s); }
+  function firmasHTML(){
+    return FIRMAS.map(function(f){ var img = F.firmas[f[0]];
+      return '<div class="rd-c"><label>✍️ ' + f[1] + '</label>' + (img
+        ? '<div class="rd-fslot ok" data-rdfirma="' + f[0] + '"><img src="' + img + '"></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:4px"><span style="font-size:12px;color:#27ae60;font-weight:700">✓ Firmada — toca para rehacerla</span><button type="button" data-rdfborrar="' + f[0] + '" style="font-size:12px;background:none;border:1px solid #ccc;border-radius:6px;padding:5px 10px;cursor:pointer">🗑 Borrar</button></div>'
+        : '<div class="rd-fslot" data-rdfirma="' + f[0] + '">✍️ Toca aquí para firmar <span style="display:block;font-weight:400;font-size:11.5px;margin-top:2px">(puede quedar pendiente y firmarse después)</span></div>') + '</div>'; }).join('');
+  }
+  function optsClientes(val){ var C = clientes(), h = '<option value="">— Seleccionar cliente —</option>';
+    if(val && !C.some(function(c){ return c.n === val; })) h += '<option selected>' + esc(val) + '</option>';
+    return h + C.map(function(c){ return '<option value="' + esc(c.n) + '"' + (c.n === val ? ' selected' : '') + '>' + esc(c.n) + ' (' + c.c + ' equipo' + (c.c === 1 ? '' : 's') + ')</option>'; }).join(''); }
+  function optsEquipos(cli, val){ if(!cli) return '<option value="">— Primero elige el cliente —</option>';
+    var E = equiposDe(cli), h = '<option value="">— Seleccionar equipo de ' + esc(cli) + ' —</option>';
+    if(val && !E.some(function(e){ return e.id === val; }) && F.equipoTxt) h += '<option value="' + esc(val) + '" selected>' + esc(F.equipoTxt) + '</option>';
+    return h + E.map(function(e){ return '<option value="' + esc(e.id) + '"' + (e.id === val ? ' selected' : '') + '>' + esc(e.codigo) + ' — ' + esc([e.tipo, e.marca, e.modelo].filter(Boolean).join(' ')) + ' · ' + esc(e.estado || '') + '</option>'; }).join(''); }
+  function optsTec(val){ var T = RD.tec || [], h = '<option value="">— Seleccionar técnico —</option>';
+    if(val && T.indexOf(val) < 0) h += '<option selected>' + esc(val) + '</option>';
+    return h + T.map(function(n){ return '<option' + (n === val ? ' selected' : '') + '>' + esc(n) + '</option>'; }).join(''); }
+  function previos(eqId, menos){ return lista().filter(function(r){ return r.equipoId === eqId && r.id !== menos; }).sort(function(a, b){ return num(b.correlativo) - num(a.correlativo); }); }
+  function avisoPrevios(){ var el = document.getElementById('rd-previos'); if(!el) return; var P = F.equipoId ? previos(F.equipoId, F.editId) : [];
+    el.innerHTML = P.length ? '<div style="font-size:12px;color:#1f3864;background:#eef2f8;border-radius:8px;padding:8px 10px;margin:-4px 0 10px">📋 Este equipo ya tiene ' + P.length + ' reporte' + (P.length === 1 ? '' : 's') + ' de daño · el último ' + esc(P[0].correlativo) + ' del ' + esc(fDia(P[0].fecha)) + '</div>' : ''; }
+  function abrirForm(editId){
+    var r = editId ? buscar(editId) : null; if(editId && !r) return;
+    F = { editId: editId || null, items: JSON.parse(JSON.stringify((r && r.items) || {})), firmas: Object.assign({}, (r && r.firmas) || {}), firmasCambio: {},
+      cantBaterias: r && r.cantBaterias != null ? r.cantBaterias : '', equipoId: r ? r.equipoId : '', equipoTxt: r ? (r.equipoCodigo + (r.modelo ? ' — ' + r.modelo : '')) : '', ses: null, horoAuto: false };
+    var old = document.getElementById('rd-form'); if(old) old.remove();
+    var campo = function(lbl, html){ return '<div class="rd-c"><label>' + lbl + '</label>' + html + '</div>'; };
+    var inp = function(id, v, ph, tipo, ro){ return '<input id="' + id + '" type="' + (tipo || 'text') + '" value="' + esc(v == null ? '' : v) + '" placeholder="' + esc(ph || '') + '"' + (ro ? ' readonly' : '') + (tipo === 'number' ? ' inputmode="decimal" step="any"' : '') + '>'; };
+    var ov = document.createElement('div'); ov.className = 'rd-ov'; ov.id = 'rd-form';
+    ov.innerHTML = '<div class="rd-caja">'
+      + '<div class="rd-tit">🔍 ' + (r ? 'Editar ' + esc(r.correlativo) : 'Nuevo reporte de daño') + '</div>'
+      + '<div class="rd-sub">Control de Daños a Equipos · GM-FO-28 · inspección del equipo (no necesita orden ni recibo de cobro).</div>'
+      + campo('👤 Cliente', '<select id="rd-cli">' + optsClientes(r ? r.cliente : '') + '</select>')
+      + campo('🚜 Equipo', '<select id="rd-eq">' + optsEquipos(r ? r.cliente : '', F.equipoId) + '</select>')
+      + '<div id="rd-previos"></div>'
+      + '<div class="rd-g2">' + campo('Modelo (de la ficha)', inp('rd-modelo', r ? r.modelo : '', '—', 'text', true)) + campo('Serie (de la ficha)', inp('rd-serie', r ? r.serie : '', '—', 'text', true)) + '</div>'
+      + '<div class="rd-g2">' + campo('📅 Fecha', inp('rd-fecha', r ? r.fecha : hoyIso(), '', 'date')) + campo('Área', inp('rd-area', r ? r.area : '', 'Ej.: bodega 2')) + '</div>'
+      + '<div class="rd-g2">' + campo('⏱ Horómetro actual', inp('rd-horo', r ? r.horoActual : '', 'Horas', 'number')) + campo('⏱ Horómetro próx. mant.', inp('rd-horop', r ? r.horoProximo : '', 'Horas', 'number')) + '</div>'
+      + campo('👷 Técnico', '<select id="rd-tec">' + optsTec(r ? r.tecnico : '') + '</select>')
+      + '<div class="rd-g2">' + campo('Jefe de área (nombre)', inp('rd-jarea', r ? r.jefeArea : '', 'Nombre')) + campo('Jefe de planta (nombre)', inp('rd-jplanta', r ? r.jefePlanta : '', 'Nombre')) + '</div>'
+      + '<div class="rd-ley"><b style="color:#1f3864">Marca cada punto:</b><span><b style="color:#1a7a3a">✓</b> Conforme</span><span><b style="color:#b42318">✗</b> Con daño</span><span><b style="color:#667085">N/A</b> No aplica</span><span style="color:#b54708">sin marcar = sin revisar</span></div>'
+      + '<div id="rd-secs">' + SECC.map(secHTML).join('') + '</div>'
+      + campo('📝 Comentarios', '<textarea id="rd-com" rows="3" placeholder="Detalle de los daños encontrados, observaciones…">' + esc(r ? r.comentarios || '' : '') + '</textarea>')
+      + '<div id="rd-firmas">' + firmasHTML() + '</div>'
+      + '<div style="display:flex;gap:8px;margin-top:8px"><button type="button" class="rd-btn" id="rd-guardar" style="background:#1f3864;color:#fff">💾 Guardar reporte</button><button type="button" class="rd-btn" data-rdcerrar="1" style="flex:none;padding:12px 16px;background:#eee;color:#333">Cancelar</button></div></div>';
+    ov.addEventListener('click', function(e){
+      var t = e.target;
+      if(t === ov || t.closest('[data-rdcerrar]')){ if(t === ov) return; ov.remove(); F = null; return; }   // fuera de la caja no cierra (no perder lo marcado)
+      var b = t.closest('[data-rdset]'); if(b){ var a = b.getAttribute('data-rdset').split('.'), v = b.getAttribute('data-v'); F.items[a[0]] = F.items[a[0]] || {}; F.items[a[0]][a[1]] = F.items[a[0]][a[1]] === v ? '' : v; if(!F.items[a[0]][a[1]]) delete F.items[a[0]][a[1]]; repintarSec(a[0]); return; }
+      var td = t.closest('[data-rdtodo]'); if(td){ var k = td.getAttribute('data-rdtodo'), s = SECC.filter(function(x){ return x.k === k; })[0]; F.items[k] = F.items[k] || {}; s.p.forEach(function(p){ if(p[2] !== 'num' && !F.items[k][p[0]]) F.items[k][p[0]] = 'ok'; }); repintarSec(k); return; }
+      var fs = t.closest('[data-rdfirma]'); if(fs){ firmar(fs.getAttribute('data-rdfirma'), function(img){ F.firmas[fs.getAttribute('data-rdfirma')] = img; F.firmasCambio[fs.getAttribute('data-rdfirma')] = 1; document.getElementById('rd-firmas').innerHTML = firmasHTML(); }); return; }
+      var fb = t.closest('[data-rdfborrar]'); if(fb){ var rol = fb.getAttribute('data-rdfborrar'); if(!confirm('¿Borrar esta firma?')) return; delete F.firmas[rol]; F.firmasCambio[rol] = 1; document.getElementById('rd-firmas').innerHTML = firmasHTML(); return; }
+      if(t.closest('#rd-guardar')) guardar();
+    });
+    ov.addEventListener('change', function(e){
+      var t = e.target;
+      if(t.id === 'rd-cli'){ F.equipoId = ''; F.equipoTxt = ''; document.getElementById('rd-eq').innerHTML = optsEquipos(t.value, ''); ['rd-modelo', 'rd-serie'].forEach(function(id){ document.getElementById(id).value = ''; }); if(F.horoAuto){ document.getElementById('rd-horo').value = ''; F.horoAuto = false; } avisoPrevios(); }
+      if(t.id === 'rd-eq'){ var eq = (DB.equipos || []).filter(function(x){ return x && x.id === t.value; })[0]; F.equipoId = t.value;
+        document.getElementById('rd-modelo').value = eq ? (eq.modelo || '') : ''; document.getElementById('rd-serie').value = eq ? (eq.serie || '') : '';
+        var h = document.getElementById('rd-horo'), hv = eq ? parseFloat(String(eq.horometro || '').replace(/,/g, '')) : NaN; if(!h.value || F.horoAuto){ h.value = isFinite(hv) ? hv : ''; F.horoAuto = isFinite(hv); } avisoPrevios(); }
+      if(t.id === 'rd-horo') F.horoAuto = false;
+    });
+    ov.addEventListener('input', function(e){ if(e.target.id === 'rd-cant'){ F.cantBaterias = e.target.value; var it = e.target.closest('.rd-it'), ok = String(e.target.value).trim() !== ''; it.className = 'rd-it' + (ok ? ' ok' : ''); it.querySelector('small').textContent = ok ? 'Anotado' : 'Sin revisar';
+      var s = document.querySelector('[data-rdsec="ele"] .rd-prog'); if(s){ var S = SECC[1]; s.textContent = S.p.filter(function(p){ return p[2] === 'num' ? ok : !!(F.items.ele || {})[p[0]]; }).length + '/' + S.p.length; } } });
+    document.body.appendChild(ov);
+    avisoPrevios();
+    cargarTecnicos().then(function(){ var s = document.getElementById('rd-tec'); if(s && F) s.innerHTML = optsTec(s.value); });
+  }
+  function leerForm(){
+    var v = function(id){ var el = document.getElementById(id); return el ? String(el.value || '').trim() : ''; };
+    var cli = v('rd-cli'), eqId = v('rd-eq'), eq = (DB.equipos || []).filter(function(x){ return x && x.id === eqId; })[0], viejo = F.editId ? buscar(F.editId) : null;
+    if(!cli){ toast('Elige el cliente', true); return null; }
+    if(!eqId){ toast('Elige el equipo', true); return null; }
+    if(!v('rd-fecha')){ toast('Falta la fecha', true); return null; }
+    var d = { cliente: cli, equipoId: eqId, equipoCodigo: eq ? String(eq.codigo || '') : (viejo ? viejo.equipoCodigo : ''), tipo: eq ? (eq.tipo || '') : (viejo ? viejo.tipo || '' : ''),
+      marca: eq ? (eq.marca || '') : (viejo ? viejo.marca || '' : ''), modelo: v('rd-modelo'), serie: v('rd-serie'), fecha: v('rd-fecha'), area: v('rd-area'),
+      horoActual: v('rd-horo'), horoProximo: v('rd-horop'), tecnico: v('rd-tec'), jefeArea: v('rd-jarea'), jefePlanta: v('rd-jplanta'),
+      items: F.items, cantBaterias: String(F.cantBaterias == null ? '' : F.cantBaterias).trim(), comentarios: v('rd-com') };
+    return d;
+  }
+  function boton(txt){ var b = document.getElementById('rd-guardar'); if(b){ b.textContent = txt || '💾 Guardar reporte'; b.disabled = !!txt; b.style.opacity = txt ? '.7' : '1'; } }
+  function reservar(){
+    var base = 0; lista().forEach(function(r){ var n = num(r.correlativo); if(n > base) base = n; });
+    return db().ref(NODO).once('value').then(function(s){ var x = s.val() || {}; Object.keys(x).forEach(function(k){ var n = num(x[k] && x[k].correlativo); if(n > base) base = n; }); }, function(){})
+      .then(function(){ return db().ref(CONTADOR).transaction(function(c){ c = parseInt(c, 10) || 0; return Math.max(c, base) + 1; }); })
+      .then(function(res){ var n = res && res.committed ? parseInt(res.snapshot.val(), 10) : 0; if(!(n > 0)) throw new Error('la base no asignó el número'); return n; });
+  }
+  function guardar(){
+    if(guardando || !F) return;
+    var d = leerForm(); if(!d) return;
+    var o = conteo(d); if(o.sin && !confirm('Quedan ' + o.sin + ' punto' + (o.sin === 1 ? '' : 's') + ' sin revisar.\n\n¿Guardar así? Se pueden completar después con «Editar».')) return;
+    guardando = true; boton('Guardando…');
+    var quien = (function(){ try{ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim(); }catch(e){ return ''; } })();
+    var p;
+    if(F.editId){
+      var up = Object.assign({}, d, { editadoTs: Date.now(), editadoPor: quien });
+      Object.keys(F.firmasCambio).forEach(function(rol){ up['firmas/' + rol] = F.firmas[rol] || null; up['firmasEn/' + rol] = F.firmas[rol] ? Date.now() : null; });
+      p = conTiempo(db().ref(NODO + '/' + F.editId).update(up), espera()).then(function(){ return F.editId; });
+    } else {
+      if(!F.ses) F.ses = { id: 'rd_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6), ts: Date.now() };
+      var ses = F.ses;
+      if(!ses.prom) ses.prom = reservar().then(function(n){ ses.numero = n; return n; }, function(e){ ses.prom = null; throw e; });
+      p = conTiempo(ses.prom, espera()).then(function(n){
+        var r = Object.assign({ id: ses.id, correlativo: 'RD-' + String(n).padStart(4, '0'), ts: ses.ts, creadoPor: quien }, d);
+        var f = {}, fe = {}; FIRMAS.forEach(function(x){ if(F.firmas[x[0]]){ f[x[0]] = F.firmas[x[0]]; fe[x[0]] = Date.now(); } }); r.firmas = f; r.firmasEn = fe;
+        return conTiempo(db().ref(NODO + '/' + ses.id).transaction(function(cur){ if(cur && cur.correlativo && cur.correlativo !== r.correlativo) return; return r; }), espera())
+          .then(function(res){ if(!res || !res.committed) throw new Error('ya hay otro reporte con esa clave'); RD.data[ses.id] = r; return ses.id; });
+      });
+    }
+    p.then(function(id){ guardando = false; var ov = document.getElementById('rd-form'); if(ov) ov.remove(); var r = buscar(id); F = null;
+      toast('Reporte ' + ((r && r.correlativo) || '') + ' guardado ✓'); window.renderCobros('rc-cont'); ver(id); },
+      function(e){ guardando = false; boton(''); toast(e && e.message === 'sin-senal' ? '⚠️ Sin señal: no se guardó. Revisa la conexión y vuelve a tocar «Guardar» (no se duplica).' : '⚠️ No se guardó: ' + ((e && e.message) || 'error'), true); });
+  }
+
+  // ── firma (mismo recuadro que Horómetros: girado en teléfono vertical, sin firma vacía, _firmaLigera) ──
+  function firmar(rol, alGuardar){
+    var tit = (FIRMAS.filter(function(f){ return f[0] === rol; })[0] || [0, ''])[1];
+    var vie = document.getElementById('rd-firma-ov'); if(vie) vie.remove();
+    var esPC = !('ontouchstart' in window) && window.innerWidth > 900, portrait = window.innerHeight > window.innerWidth && !esPC;
+    var visW = (portrait ? window.innerHeight : window.innerWidth) - (esPC ? 0 : 24), visH = (portrait ? window.innerWidth : window.innerHeight) - (esPC ? 0 : 24);
+    var ancho = esPC ? Math.min(700, window.innerWidth - 80) : visW - 16, alto = esPC ? 240 : Math.max(140, visH - 128);
+    var ov = document.createElement('div'); ov.id = 'rd-firma-ov'; ov.style.cssText = 'position:fixed;inset:0;background:#20242c;z-index:99997;overflow:hidden';
+    var inner = '<div style="color:#fff;font-weight:700;font-size:14px;text-align:center;padding:10px 8px 6px">✍️ Firma del ' + esc(tit.toUpperCase()) + ' — firme dentro del recuadro</div>'
+      + '<canvas id="rd-firma-cv" width="' + (ancho * 2) + '" height="' + (alto * 2) + '" style="display:block;margin:0 auto;background:#fff;border-radius:12px;width:' + ancho + 'px;height:' + alto + 'px;touch-action:none"></canvas>'
+      + '<div style="display:flex;gap:8px;justify-content:center;padding:10px 8px"><button data-rdf="ok" style="padding:12px 22px;background:#27ae60;color:#fff;border:none;border-radius:8px;font-weight:800;cursor:pointer;font-size:14px">💾 Guardar firma</button>'
+      + '<button data-rdf="borrar" style="padding:12px 16px;background:#3a3f49;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px">🗑 Borrar</button>'
+      + '<button data-rdf="no" style="padding:12px 16px;background:#3a3f49;color:#fff;border:none;border-radius:8px;font-weight:700;cursor:pointer;font-size:14px">Cancelar</button></div>';
+    ov.innerHTML = portrait ? '<div style="position:absolute;left:50%;top:50%;width:' + window.innerHeight + 'px;height:' + window.innerWidth + 'px;transform:translate(-50%,-50%) rotate(90deg)">' + inner + '</div>'
+      : '<div style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:' + (esPC ? Math.min(760, window.innerWidth - 40) : window.innerWidth) + 'px">' + inner + '</div>';
+    document.body.appendChild(ov);
+    var c = document.getElementById('rd-firma-cv'), ctx = c.getContext('2d'), hay = false, dib = false;
+    ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.strokeStyle = '#1a2a4a';
+    var punto = function(ev){ var t = (ev.touches && ev.touches[0]) || ev, r = c.getBoundingClientRect();
+      return portrait ? { x: (t.clientY - r.top) * c.width / r.height, y: (r.right - t.clientX) * c.height / r.width } : { x: (t.clientX - r.left) * c.width / r.width, y: (t.clientY - r.top) * c.height / r.height }; };
+    var abajo = function(ev){ ev.preventDefault(); dib = true; var p = punto(ev); ctx.beginPath(); ctx.moveTo(p.x, p.y); };
+    var mover = function(ev){ if(!dib) return; ev.preventDefault(); var p = punto(ev); ctx.lineTo(p.x, p.y); ctx.stroke(); hay = true; };
+    var arriba = function(){ dib = false; };
+    c.addEventListener('touchstart', abajo, { passive: false }); c.addEventListener('touchmove', mover, { passive: false }); c.addEventListener('touchend', arriba);
+    c.addEventListener('mousedown', abajo); c.addEventListener('mousemove', mover); c.addEventListener('mouseup', arriba); c.addEventListener('mouseleave', arriba);
+    ov.addEventListener('click', function(e){ var b = e.target.closest('[data-rdf]'); if(!b) return; var a = b.getAttribute('data-rdf');
+      if(a === 'no'){ ov.remove(); return; }
+      if(a === 'borrar'){ ctx.clearRect(0, 0, c.width, c.height); hay = false; return; }
+      if(!hay){ toast('Primero firme en el recuadro', true); return; }
+      var img = (typeof window._firmaLigera === 'function') ? window._firmaLigera(c) : c.toDataURL('image/png');
+      ov.remove(); alGuardar(img); toast('Firma guardada ✓'); });
+  }
+
+  // ── ver un reporte ──
+  function ver(id, refresco){
+    var r = buscar(id); if(!r) return;
+    var vie = document.getElementById('rd-ver'), sc = vie ? vie.querySelector('.rd-caja').scrollTop : 0; if(vie) vie.remove(); if(refresco && !vie) return;
+    var o = conteo(r), fila = function(k, v){ return v ? '<div style="display:flex;justify-content:space-between;gap:14px;padding:6px 0;border-bottom:1px solid #eeece4"><span style="color:#6b6960;font-size:11px;font-weight:700;text-transform:uppercase;flex-shrink:0">' + k + '</span><span style="font-size:13px;font-weight:600;text-align:right">' + esc(v) + '</span></div>' : ''; };
+    var it = r.items || {}, P = previos(r.equipoId, r.id);
+    var detalle = SECC.map(function(s){ return '<div style="margin-top:8px"><div style="font-size:12px;font-weight:800;color:#1f3864;margin-bottom:2px">' + esc(s.t) + '</div>' + s.p.map(function(p){
+      if(p[2] === 'num'){ var n = String(r.cantBaterias == null ? '' : r.cantBaterias).trim(); return '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:2px 0"><span>' + esc(p[1]) + '</span><b>' + (n ? esc(n) : '<span style="color:#b54708">Sin revisar</span>') + '</b></div>'; }
+      var e = (it[s.k] || {})[p[0]] || ''; return '<div style="display:flex;justify-content:space-between;font-size:12.5px;padding:2px 0"><span>' + esc(p[1]) + '</span><b style="color:' + (e === 'ok' ? '#1a7a3a' : e === 'dano' ? '#b42318' : e === 'na' ? '#667085' : '#b54708') + '">' + (e ? EST[e][0] + ' ' + EST[e][1] : 'Sin revisar') + '</b></div>'; }).join('') + '</div>'; }).join('');
+    var ov = document.createElement('div'); ov.className = 'rd-ov'; ov.id = 'rd-ver'; ov.setAttribute('data-id', id);
+    ov.innerHTML = '<div class="rd-caja">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px"><div class="rd-tit">🔍 ' + esc(r.correlativo) + '</div><span class="rd-tag" style="background:#e8edf5;color:#1f3864">GM-FO-28</span></div>'
+      + fila('Cliente', r.cliente) + fila('Equipo', r.equipoCodigo + (r.tipo ? ' · ' + r.tipo : '')) + fila('Modelo', r.modelo) + fila('Serie', r.serie) + fila('Fecha', fDia(r.fecha)) + fila('Área', r.area)
+      + fila('Horómetro actual', r.horoActual) + fila('Horómetro próximo mantenimiento', r.horoProximo) + fila('Técnico', r.tecnico)
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px"><span class="rd-tag" style="background:#e5f7e0;color:#1a5c1a">✓ ' + o.ok + ' conforme</span><span class="rd-tag" style="background:#fdecea;color:#b42318">✗ ' + o.dano + ' con daño</span><span class="rd-tag" style="background:#eef0f3;color:#475467">N/A ' + o.na + '</span>' + (o.sin ? '<span class="rd-tag" style="background:#fff4d6;color:#8a5a00">' + o.sin + ' sin revisar</span>' : '') + '</div>'
+      + (o.danos.length ? '<div style="background:#fdf1f0;border:1px solid #f5c2bd;border-radius:10px;padding:8px 10px;margin-top:6px"><div style="font-size:11px;font-weight:800;color:#b42318;text-transform:uppercase;margin-bottom:3px">Puntos con daño</div>' + o.danos.map(function(t){ return '<div style="font-size:13px">✗ ' + esc(t) + '</div>'; }).join('') + '</div>' : '')
+      + (r.comentarios ? '<div style="margin-top:10px"><div style="color:#6b6960;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:3px">📝 Comentarios</div><div style="font-size:13px;white-space:pre-wrap">' + esc(r.comentarios) + '</div></div>' : '')
+      + '<details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px;font-weight:700;color:#1f3864">Ver todos los puntos revisados</summary>' + detalle + '</details>'
+      + '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px">' + FIRMAS.map(function(f){ var img = (r.firmas || {})[f[0]], nom = f[0] === 'tecnico' ? r.tecnico : f[0] === 'area' ? r.jefeArea : r.jefePlanta;
+        return '<div style="border:1px solid #eeece4;border-radius:8px;padding:6px;text-align:center;min-width:0"><div style="font-size:10px;font-weight:800;color:#6b6960;text-transform:uppercase">' + f[1] + '</div>'
+          + (img ? '<img src="' + img + '" style="max-width:100%;height:54px;object-fit:contain;display:block;margin:4px auto">' : '<button data-rdfirmar="' + f[0] + '" style="margin:6px 0;width:100%;padding:9px 4px;background:#fff4d6;color:#8a5a00;border:1px dashed #e0b44a;border-radius:8px;font-weight:800;font-size:12px;cursor:pointer">✍️ Firmar</button>')
+          + '<div style="font-size:11px;color:#475467;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + (nom ? esc(nom) : (img ? '' : 'Pendiente')) + '</div></div>'; }).join('') + '</div>'
+      + (P.length ? '<div style="margin-top:12px;font-size:12px;color:#475467">📋 Otros reportes de este equipo: ' + P.map(function(x){ return '<a href="#" data-rdotro="' + esc(x.id) + '" style="color:#1f3864;font-weight:700">' + esc(x.correlativo) + '</a> (' + esc(fDia(x.fecha)) + ')'; }).join(' · ') + '</div>' : '')
+      + '<div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap"><button class="rd-btn" data-rdpdf="1" style="background:#8a1f1f;color:#fff;min-width:140px">📄 Compartir PDF</button>'
+      + '<button class="rd-btn" data-rdeditar="1" style="background:#eef2f8;color:#1f3864;border:1px solid #b9d2ef;flex:none;padding:12px 14px">✏️ Editar</button>'
+      + '<button class="rd-btn" data-rdcerrar="1" style="background:#eee;color:#333;flex:none;padding:12px 14px">Cerrar</button></div></div>';
+    ov.addEventListener('click', function(e){
+      var t = e.target; if(t === ov || t.closest('[data-rdcerrar]')){ ov.remove(); return; }
+      var fi = t.closest('[data-rdfirmar]'); if(fi){ var rol = fi.getAttribute('data-rdfirmar'); firmar(rol, function(img){ firmarPendiente(id, rol, img); }); return; }
+      var ot = t.closest('[data-rdotro]'); if(ot){ e.preventDefault(); ver(ot.getAttribute('data-rdotro')); return; }
+      if(t.closest('[data-rdpdf]')){ compartirPDF(id); return; }
+      if(t.closest('[data-rdeditar]')){ var ir = function(){ ov.remove(); abrirForm(id); }; if(typeof solicitarPINAccion === 'function') solicitarPINAccion(ir, '✏️ Editar reporte de daño', 'Ingresa tu PIN para editar este reporte'); else ir(); }
+    });
+    document.body.appendChild(ov); if(sc) ov.querySelector('.rd-caja').scrollTop = sc;
+  }
+  // firma pendiente desde «ver»: solo si esa firma sigue vacía (no pisa una que otro teléfono ya puso)
+  function firmarPendiente(id, rol, img){
+    conTiempo(db().ref(NODO + '/' + id + '/firmas/' + rol).transaction(function(cur){ if(cur) return; return img; }), espera()).then(function(res){
+      if(!res || !res.committed){ toast('Esa firma ya la puso otra persona', true); return; }
+      try{ db().ref(NODO + '/' + id + '/firmasEn/' + rol).set(Date.now()); }catch(e){}
+      var r = buscar(id); if(r){ r.firmas = r.firmas || {}; r.firmas[rol] = img; } ver(id); toast('Firma guardada en el reporte ✓');
+    }, function(){ toast('⚠️ Sin señal: la firma no se guardó. Inténtalo de nuevo.', true); });
+  }
+
+  // ── PDF con el formato GM-FO-28 ──
+  function domPDF(r){
+    var logo = (typeof _LOGO_MONTASA_B64 !== 'undefined') ? _LOGO_MONTASA_B64 : ((typeof window._nxLogo === 'function') ? window._nxLogo() : '');
+    var it = r.items || {}, o = conteo(r), B = 'border:1px solid #9aa6b8;';
+    var dato = function(k, v, cs){ return '<td' + (cs ? ' colspan="' + cs + '"' : '') + ' style="' + B + 'padding:4px 6px;width:' + (cs ? 25 * cs : 25) + '%"><div style="font-size:8.5px;font-weight:700;color:#475467;text-transform:uppercase">' + k + '</div><div style="font-size:11.5px;font-weight:700;min-height:14px">' + esc(v || '') + '</div></td>'; };
+    var marca = function(on, color){ return '<td style="' + B + 'width:30px;text-align:center;font-weight:800;color:' + color + ';font-size:11px">' + (on ? 'X' : '') + '</td>'; };
+    var tabla = function(s){ return '<table style="width:100%;border-collapse:collapse;margin-bottom:6px;font-size:10px"><tr style="background:#1f3864;color:#fff"><th style="' + B + 'text-align:left;padding:3px 6px;font-size:10.5px">' + (SECC.indexOf(s) + 1) + '. ' + esc(s.t) + '</th><th style="' + B + 'font-size:9px;padding:2px">C</th><th style="' + B + 'font-size:9px;padding:2px">D</th><th style="' + B + 'font-size:9px;padding:2px">N/A</th></tr>'
+      + s.p.map(function(p){ if(p[2] === 'num'){ var n = String(r.cantBaterias == null ? '' : r.cantBaterias).trim(); return '<tr><td style="' + B + 'padding:3px 6px">' + esc(p[1]) + '</td><td colspan="3" style="' + B + 'text-align:center;font-weight:800">' + (n ? esc(n) : '') + '</td></tr>'; }
+        var e = (it[s.k] || {})[p[0]] || ''; return '<tr' + (e === 'dano' ? ' style="background:#fdecea"' : e ? '' : ' style="background:#fafaf7"') + '><td style="' + B + 'padding:3px 6px">' + esc(p[1]) + '</td>' + marca(e === 'ok', '#1a7a3a') + marca(e === 'dano', '#b42318') + marca(e === 'na', '#475467') + '</tr>'; }).join('') + '</table>'; };
+    var mitad = Math.ceil(SECC.length / 2);
+    var firma = function(f){ var img = (r.firmas || {})[f[0]], nom = f[0] === 'tecnico' ? r.tecnico : f[0] === 'area' ? r.jefeArea : r.jefePlanta;
+      return '<td style="width:33.3%;padding:0 8px;vertical-align:bottom;text-align:center"><div style="height:62px;display:flex;align-items:flex-end;justify-content:center">' + (img ? '<img src="' + img + '" style="max-height:60px;max-width:100%;object-fit:contain">' : '<span style="font-size:11px;font-weight:700;color:#b54708">Pendiente</span>') + '</div>'
+        + '<div style="border-top:1px solid #1d2433;margin-top:2px;padding-top:3px;font-size:10.5px;font-weight:700">Firma de ' + esc(f[1]) + '</div><div style="font-size:10px;color:#475467;min-height:12px">' + esc(nom || '') + '</div></td>'; };
+    var cont = document.createElement('div');
+    cont.style.cssText = 'position:fixed;left:-10000px;top:0;width:760px;background:#fff;color:#1d2433;font-family:Arial,Helvetica,sans-serif;padding:14px 16px;box-sizing:border-box';
+    cont.innerHTML = '<table style="width:100%;border-collapse:collapse"><tr>'
+      + '<td style="' + B + 'width:150px;text-align:center;padding:6px">' + (logo ? '<img src="' + logo + '" style="max-height:44px;max-width:138px">' : '') + '</td>'
+      + '<td style="' + B + 'text-align:center;padding:6px"><div style="font-size:12px;font-weight:700;color:#475467;letter-spacing:.5px">MONTASA HANDLING CO.</div><div style="font-size:18px;font-weight:800;color:#1f3864;margin-top:2px">Control de Daños a Equipos</div></td>'
+      + '<td style="' + B + 'width:150px;padding:4px 8px;font-size:10.5px;line-height:1.5"><div>Código: <b>GM-FO-28</b></div><div>Versión: <b>01</b></div><div>Reporte: <b>' + esc(r.correlativo) + '</b></div></td></tr></table>'
+      + '<table style="width:100%;border-collapse:collapse;margin-top:8px"><tr>' + dato('Fecha', fDia(r.fecha)) + dato('Núm. de equipo', r.equipoCodigo) + dato('Modelo', r.modelo) + dato('Cliente', r.cliente) + '</tr>'
+      + '<tr>' + dato('Horómetro actual', r.horoActual) + dato('Horómetro próximo mantenimiento', r.horoProximo) + dato('Área', r.area, 2) + '</tr></table>'
+      + '<div style="display:flex;gap:10px;margin-top:8px"><div style="flex:1;min-width:0">' + SECC.slice(0, mitad).map(tabla).join('') + '</div><div style="flex:1;min-width:0">' + SECC.slice(mitad).map(tabla).join('') + '</div></div>'
+      + '<div style="font-size:9.5px;color:#475467;margin:0 0 6px">C = Conforme · D = Con daño · N/A = No aplica · sin marca = sin revisar.  Resumen: ' + o.ok + ' conforme, ' + o.dano + ' con daño, ' + o.na + ' no aplica' + (o.sin ? ', ' + o.sin + ' sin revisar' : '') + '.</div>'
+      + '<div style="' + B + 'padding:6px 8px;min-height:46px"><div style="font-size:9px;font-weight:700;color:#475467;text-transform:uppercase">Comentarios</div><div style="font-size:11.5px;white-space:pre-wrap;margin-top:2px">' + esc(r.comentarios || '') + '</div></div>'
+      + '<table style="width:100%;border-collapse:collapse;margin-top:16px"><tr>' + FIRMAS.map(firma).join('') + '</tr></table>'
+      + '<div style="text-align:center;color:#98a2b3;font-size:9px;margin-top:10px">Documento generado desde NEXO — ' + new Date().toLocaleDateString('es-HN') + '</div>';
+    return cont;
+  }
+  async function pdfBlob(r){
+    await _cargarHtml2Canvas(); await _cargarJsPDF();
+    var cont = domPDF(r); document.body.appendChild(cont);
+    await Promise.all(Array.from(cont.querySelectorAll('img')).map(function(img){ return (img.complete && img.naturalWidth > 0) ? Promise.resolve() : new Promise(function(ok){ img.onload = ok; img.onerror = ok; setTimeout(ok, 4000); }); }));
+    var canvas; try{ canvas = await html2canvas(cont, { scale: 2, backgroundColor: '#ffffff' }); } finally { cont.remove(); }
+    var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'letter' }), m = 10, W = pdf.internal.pageSize.getWidth() - m * 2, H = pdf.internal.pageSize.getHeight() - m * 2;
+    var pxmm = canvas.width / W, altoPx = Math.floor(H * pxmm), y = 0, pag = 0;
+    while(y < canvas.height){ var tramo = Math.min(altoPx, canvas.height - y), c2 = document.createElement('canvas'); c2.width = canvas.width; c2.height = tramo;
+      c2.getContext('2d').drawImage(canvas, 0, y, canvas.width, tramo, 0, 0, canvas.width, tramo);
+      if(pag) pdf.addPage(); pdf.addImage(c2.toDataURL('image/jpeg', 0.92), 'JPEG', m, m, W, tramo / pxmm); y += tramo; pag++; }
+    return pdf.output('blob');
+  }
+  async function compartirPDF(id){
+    var r = buscar(id); if(!r) return;
+    try{
+      toast('Generando PDF…');
+      var blob = await pdfBlob(r), nombre = String(r.correlativo || 'Reporte_dano').replace(/[^\w\-]+/g, '_') + '_' + String(r.equipoCodigo || '').replace(/[^\w\-]+/g, '_');
+      try{ var file = new File([blob], nombre + '.pdf', { type: 'application/pdf' });
+        if(navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], title: nombre }); toast('📄 PDF compartido ✓'); return; } }
+      catch(err){ if(err && err.name === 'AbortError') return; }
+      var url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+      if(w) toast('📄 PDF abierto en otra pestaña'); else { var a = document.createElement('a'); a.href = url; a.download = nombre + '.pdf'; a.click(); toast('📄 PDF descargado'); }
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    }catch(err){ toast('Error al generar el PDF: ' + ((err && err.message) || err), true); }
+  }
+  window._rd = { pdfBlob: pdfBlob, domPDF: domPDF, SECC: SECC };   // (para las pruebas)
+})();
+</script>
+<!-- /REPORTE DE DAÑO -->
 </body>
 </html>

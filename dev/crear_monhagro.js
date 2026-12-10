@@ -280,6 +280,8 @@ function capsulaDe(s, app) {
   return s.slice(i, f + 9);
 }
 const L_REGLAS = [
+  // ── (2026-12-10, NX-COM-0020, Miguel: «Solo MONHACO») el Reporte de daño (GM-FO-28) no va en MONHAGRO: se quita el bloque entero (va primero: trae rutas monhaco/) ──
+  [/<!-- REPORTE DE DAÑO \(solo MONHACO\) -->[\s\S]*?<!-- \/REPORTE DE DAÑO -->\n?/, '', 1, 'sin reporte de daño (solo MONHACO)'],
   // ── los datos de MONHAGRO van en monhagro/ ──
   ["'monhaco/", "'monhagro/", 38, 'rutas de datos de la empresa'],   // (09/12) +1: ficha en las tomas semanales
   ['fotosOrden_monhaco', 'fotosOrden_monhagro', 4, 'fotos de los reportes de cobro (sin uso)'],
