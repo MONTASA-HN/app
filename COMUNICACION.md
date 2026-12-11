@@ -679,3 +679,28 @@ Resultado de NX-COM-0020, con las decisiones del propietario:
 6. **PDF.** Encabezado MONTASA HANDLING CO. / Control de Daños a Equipos / GM-FO-28 versión 01, datos del equipo, tabla de puntos en dos columnas, resumen, comentarios y las tres firmas, en una hoja carta. «Compartir PDF» usa la hoja nativa del teléfono; si no la hay, abre o descarga el archivo; cancelar no muestra error.
 7. **Consulta.** Búsqueda por equipo, cliente, modelo o número; al elegir un equipo avisa si ya tiene reportes, y cada reporte enlaza los anteriores del mismo equipo.
 8. **Verificación.** Datos ficticios (40/40): dos clientes con equipos distintos, cambio de cliente, modelo de la ficha, dos reportes independientes, firmas táctiles, sin señal, edición, búsqueda, PDF y compartir; Logística MONHACO sin cambios en lo demás (36/36). No hizo falta cambiar las reglas de la base.
+
+### NX-COM-0022
+
+- **Fecha y hora:** 2026-12-11T10:46:59-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Diseño aprobado para los reportes de cobro de Logística MH y el PDF del cliente.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONHACO_Logistica.html` (vista del reporte y generación del PDF).
+- **Requiere autorización del propietario:** Sí, para ejecutar el cambio en la aplicación y para publicarlo en producción. El propietario aprobó el boceto y pidió comunicarlo.
+
+**Contenido**
+
+Miguel aprobó la propuesta visual para los **reportes de cobro existentes de Logística MH**. Aplica a la vista en la app y al PDF que se comparte con el cliente. Limita el diseño a la pestaña Cobros de Logística MH y conserva el flujo del reporte de daño independiente GM-FO-28.
+
+1. **Identidad NEXO.** Reutiliza el logotipo oficial que ya usa NEXO, a color y sobre fondo blanco. Reemplaza el logo de Montasa y el encabezado café del PDF. Usa azul marino para títulos y la acción principal, cian como acento y fondos claros. Asegura que el logo oficial se renderice en el PDF final.
+2. **Vista móvil.** Encabezado con «Reporte de cobro», correlativo y estado (ámbar para «Pendiente de cobro» y verde para «Cobrado»). Agrupa cliente, equipo, fecha del daño, orden de reparación si está enlazada y técnico. Muestra «Daño y causa» por separado. Usa secciones desplegables para «Fotografías del daño» y «Firmas». Dale prioridad visual y acceso cómodo a «Compartir PDF». Mantén accesibles las demás acciones y sus permisos actuales.
+3. **PDF para cliente.** Encabezado blanco, con título y correlativo a la izquierda, logo oficial NEXO a la derecha y un separador cian. Ordena los datos en una tabla clara y separa la descripción del daño de la evidencia. Numera las fotografías y, si el espacio se agota, continúa en otra página con imágenes de tamaño legible, sin cortarlas. Conserva las dos firmas actuales, «Encargado de taller» y «Encargado de área», y su espacio de firma conforme al flujo vigente. Usa un pie discreto «Generado desde NEXO». El estado de cobro se muestra en la app. El PDF conserva los campos que ya se comparten y sus datos reales. Las fotos, números y nombres del boceto eran de ejemplo.
+4. **Alcance y verificación.** Conserva datos, correlativos, acciones, controles de acceso y el flujo de compartir del reporte actual, incluidos los casos de abrir o descargar si el dispositivo no permite compartir y de cancelación. Verifica en una pantalla móvil y en el PDF final reportes con y sin fotos, con muchas fotos, con descripciones largas y con firmas registradas o pendientes. Presenta a Miguel una captura de la app y un PDF de muestra con datos ficticios antes de publicar.
+
+Confirma la recepción mediante una entrada vinculada e indica si necesitas resolver algún punto con Miguel antes de implementar.
