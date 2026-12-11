@@ -85,7 +85,8 @@ const G_REGLAS = [
   ['/^LG(?:MT|MH)?-/', '/^LG(?:MT|MH|MG)?-/', 2, 'serie LG'],
   ["{ p: 'MH', cols: ['preventivos', 'correctivos'] }", "{ p: 'MG', cols: ['preventivos', 'correctivos'] }", 1, 'renumerar mantenimiento'],
   ["function nextCorrelativo(prefijo='MH')", "function nextCorrelativo(prefijo='MG')", 1, 'número por omisión'],
-  ["nextCorrelativo('MH')", "nextCorrelativo('MG')", 2, 'número de preventivo/correctivo'],
+  ["nextCorrelativo('MH')", "nextCorrelativo('MG')", 3, 'número de preventivo/correctivo'],   // (11/12) +1: orden preventiva desde el aviso
+  ['(número MH nuevo)', '(número MG nuevo)', 1, 'texto de la orden preventiva desde el aviso'],
   ["_nxPrefLG():'MH')", "_nxPrefLG():'MG')", 2, 'número desde la solicitud'],
   ['lastCorrelativo_MH', 'lastCorrelativo_MG', 7, 'contador de mantenimiento'],
   // ── sin la flota de MONHACO de arranque (MONHAGRO empieza vacía; Miguel ingresa los equipos) ──
@@ -96,7 +97,7 @@ const G_REGLAS = [
   ['<meta name="apple-mobile-web-app-title" content="Nexo Ger. MH">', '<meta name="apple-mobile-web-app-title" content="Nexo Ger. MG">', 1, 'nombre del ícono en iPhone'],   // (2026-12-04) instalaba como «Nexo Ger. MH»
   ['https://montasa-hn.github.io/app/MONHACO_Logistica.html', 'https://montasa-hn.github.io/app/MONHAGRO_Logistica.html', 2, 'enlace a Logística'],
   ['https://montasa-hn.github.io/app/MONHACO_Tecnicos.html', 'https://montasa-hn.github.io/app/MONHAGRO_Tecnicos.html', 2, 'enlace a Técnicos'],
-  [' - MONHACO*', ' - MONHAGRO*', 8, 'mensajes de WhatsApp'],
+  [' - MONHACO*', ' - MONHAGRO*', 9, 'mensajes de WhatsApp'],   // (11/12) +1: orden preventiva desde el aviso
   ['Flota MONHACO</div>', 'Flota MONHAGRO</div>', 1, 'título de Flota'],
   ['TALLER MONHACO', 'TALLER MONHAGRO', 1, 'ejemplo de ubicación'],
   ["'MONHACO_Mantenimiento_'", "'MONHAGRO_Mantenimiento_'", 2, 'nombre del Excel'],
