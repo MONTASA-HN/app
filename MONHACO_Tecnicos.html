@@ -354,7 +354,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='64710de9c4b5';
+  var APP_VERSION='53b2ecac0df9';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -10432,6 +10432,169 @@ async function rcCompartirPDF(id){
   }
   if(document.readyState === 'complete') setTimeout(poner, 1500); else window.addEventListener('load', function(){ setTimeout(poner, 1500); });
   setInterval(poner, 3000);   // por si la app vuelve a armar la barra o agrega otro botón
+})();
+</script>
+<script>
+// ══ REPORTE DE COBRO CON DISEÑO NEXO (2026-12-11, NX-COM-0022; Miguel aprobó el boceto y eligió «En las 4 apps») ═════════════
+// Cambia SOLO cómo se ve el reporte de cobro (RC-XXXX) al abrirlo y su PDF / imagen para el cliente. Los datos, el número, las fotos,
+// las firmas, los permisos (Editar / Cobrado / Eliminar) y la forma de compartir (hoja del teléfono; si no hay, abrir o descargar;
+// cancelar sin error) siguen igual. El mismo bloque va en Logística, Técnicos, Supervisión y Gerencia (y en las de MONHAGRO que se arman de ellas).
+//  · Vista: «← Cobros», título, número y estado (ámbar «Pendiente de cobro», verde «Cobrado»); datos agrupados; «Daño y causa» aparte;
+//    «Fotografías del daño» y «Firmas» desplegables; «Compartir PDF» grande; las demás acciones debajo.
+//  · PDF: encabezado blanco (título y número a la izquierda, logo NEXO a la derecha, línea cian); tabla de datos; «Daño y causa»;
+//    fotos numeradas (Foto 1, 2…) en dos columnas, cada una completa (si no cabe, pasa a la hoja siguiente); las dos firmas
+//    (Encargado de taller / Encargado de área; si falta, queda la línea para firmar); pie «Generado desde NEXO». El estado no va en el PDF.
+(function(){
+  if(typeof window.rcVer !== 'function' || window._rcNexo) return; window._rcNexo = true;
+  var AZ = '#1f3864', CIAN = '#1cb5d8', GR = '#667085';
+  var esc = function(t){ return (typeof _hcEsc === 'function') ? _hcEsc(t) : String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
+  var ids = function(t){ return (typeof _idS === 'function') ? _idS(t) : String(t || '').replace(/[^A-Za-z0-9_\-]/g, ''); };
+  var fecha = function(f){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(f || '')); return m ? m[3] + '/' + m[2] + '/' + m[1] : (f || ''); };
+  // logo NEXO oficial (el del encabezado de las apps, vector 160×64) como imagen PNG, para que salga igual en el PDF
+  var _logos = {};
+  function logoNexo(alto){
+    if(_logos[alto]) return _logos[alto];
+    var K = 3, cv = document.createElement('canvas'); cv.width = Math.round(alto * 2.5 * K); cv.height = Math.round(alto * K);
+    var g = cv.getContext('2d'), s = alto * K / 64; g.scale(s, s);
+    g.save(); g.translate(-14, -10); g.scale(0.84, 0.84);
+    g.fillStyle = '#038dcc'; g.fill(new Path2D('M24 20 L54 48 H38 V76 Q38 80 34 80 H28 Q24 80 24 76 Z'));
+    g.fillStyle = '#6cbc97'; g.fill(new Path2D('M76 80 L46 52 H62 V24 Q62 20 66 20 H72 Q76 20 76 24 Z'));
+    g.restore();
+    g.fillStyle = '#0f2a4a'; g.textBaseline = 'alphabetic'; g.font = '800 40px "Segoe UI", "Helvetica Neue", Arial, sans-serif';
+    try{ g.letterSpacing = '1px'; }catch(e){} g.fillText('EXO', 56, 47);
+    return _logos[alto] = cv.toDataURL('image/png');
+  }
+  window._rcLogoNexo = logoNexo;
+  var css = document.createElement('style');
+  css.textContent = '#rc-ver-overlay .rcn{background:#f4f6fa;border-radius:16px;max-width:480px;width:100%;max-height:92vh;overflow:auto;padding:14px 14px 16px;box-sizing:border-box;color:#1d2433}'
+    + '#rc-ver-overlay .rcn-volver{background:none;border:none;color:' + AZ + ';font-weight:800;font-size:14px;cursor:pointer;padding:4px 2px;font-family:inherit}'
+    + '#rc-ver-overlay .rcn-tit{font-size:22px;font-weight:800;color:' + AZ + ';margin-top:6px;line-height:1.1}'
+    + '#rc-ver-overlay .rcn-num{font-size:14px;color:#475467;font-weight:700;margin:2px 0 8px;letter-spacing:.3px}'
+    + '#rc-ver-overlay .rcn-est{display:inline-block;font-size:12px;font-weight:800;padding:4px 12px;border-radius:999px}'
+    + '#rc-ver-overlay .rcn-card{background:#fff;border:1px solid #e3e8ef;border-radius:12px;margin-top:10px;overflow:hidden}'
+    + '#rc-ver-overlay .rcn-fila{display:flex;gap:12px;padding:9px 12px;border-top:1px solid #eef1f5;font-size:13.5px}'
+    + '#rc-ver-overlay .rcn-fila:first-child{border-top:none}#rc-ver-overlay .rcn-fila span{flex:0 0 42%;color:#475467}#rc-ver-overlay .rcn-fila b{flex:1;min-width:0;font-weight:600;color:#1d2433;overflow-wrap:anywhere}'
+    + '#rc-ver-overlay .rcn-sec{padding:11px 12px}#rc-ver-overlay .rcn-sec h4{margin:0 0 4px;font-size:14.5px;color:#1d2433}#rc-ver-overlay .rcn-sec p{margin:0;font-size:13.5px;white-space:pre-wrap;overflow-wrap:anywhere}'
+    + '#rc-ver-overlay details.rcn-card summary{list-style:none;cursor:pointer;padding:12px;font-weight:800;font-size:14.5px;display:flex;align-items:center;gap:8px}'
+    + '#rc-ver-overlay details.rcn-card summary::-webkit-details-marker{display:none}#rc-ver-overlay details.rcn-card summary::after{content:"";margin-left:auto;width:8px;height:8px;border-right:2px solid ' + GR + ';border-bottom:2px solid ' + GR + ';transform:rotate(45deg);margin-right:4px;margin-top:-4px}'
+    + '#rc-ver-overlay details.rcn-card[open] summary::after{transform:rotate(-135deg);margin-top:4px}#rc-ver-overlay details.rcn-card .rcn-in{padding:0 12px 12px}'
+    + '#rc-ver-overlay .rcn-pdf{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:14px;padding:14px;border:none;border-radius:12px;background:' + AZ + ';color:#fff;font-weight:800;font-size:15.5px;cursor:pointer;font-family:inherit}'
+    + '#rc-ver-overlay .rcn-mas{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}#rc-ver-overlay .rcn-mas button{flex:1 1 auto;padding:10px 12px;border-radius:10px;font-weight:700;font-size:13px;cursor:pointer;font-family:inherit}';
+  document.head.appendChild(css);
+
+  // ── vista del reporte (mismas acciones y permisos que antes) ──
+  var _abiertos = {};
+  window.rcVer = function(id){
+    var r = _rcLista().find(function(x){ return x.id === id; }); if(!r) return;
+    if(_rcFotosPend(r)) _rcHidratar(r, function(){ rcVer(id); });
+    var viejo = document.getElementById('rc-ver-overlay'), sc = viejo ? (viejo.querySelector('.rcn') || {}).scrollTop || 0 : 0; if(viejo) viejo.remove();
+    var cobrado = r.estado === 'Cobrado', ab = _abiertos[id] || {};
+    var fila = function(k, v){ return v ? '<div class="rcn-fila"><span>' + k + '</span><b>' + esc(v) + '</b></div>' : ''; };
+    var nF = (r.fotos || []).filter(Boolean).length || r.nFotos || 0;
+    var fotosHTML = _rcFotosUIHTML(r).replace(/<div style="color:#6b6960;font-size:11px;font-weight:700;text-transform:uppercase;margin-bottom:6px">📷 Fotografías del daño[\s\S]*?<\/span><\/div>/, '').replace('<div style="margin-top:12px">', '<div>');
+    var firma = function(t, img){ return '<div style="flex:1;min-width:0;text-align:center"><div style="height:64px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid #98a2b3;margin-bottom:4px">'
+      + (img ? '<img src="' + img + '" style="max-width:100%;max-height:60px;object-fit:contain">' : '<span style="font-size:12px;color:#b54708;font-weight:700;padding-bottom:6px">Pendiente</span>') + '</div><div style="font-size:12px;color:#475467;font-weight:700">' + t + '</div></div>'; };
+    var ov = document.createElement('div'); ov.id = 'rc-ver-overlay';
+    ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.55);z-index:800;display:flex;align-items:center;justify-content:center;padding:12px';
+    ov.innerHTML = '<div class="rcn" onclick="event.stopPropagation()">'
+      + '<button type="button" class="rcn-volver" data-rcn="cerrar">← Cobros</button>'
+      + '<div class="rcn-tit">Reporte de cobro</div><div class="rcn-num">' + esc(r.correlativo) + '</div>'
+      + '<span class="rcn-est" style="' + (cobrado ? 'background:#dff3e4;color:#1a5c1a' : 'background:#fde7a8;color:#7a4b00') + '">' + (cobrado ? '✓ Cobrado' + (r.fechaCobro ? ' · ' + esc(fecha(r.fechaCobro)) : '') : 'Pendiente de cobro') + '</span>'
+      + '<div class="rcn-card">' + fila('Cliente', r.cliente) + fila('Equipo', r.equipoTxt) + fila('Fecha del daño', fecha(r.fechaDano || r.fecha)) + fila('Orden de reparación', r.ordenCorrelativo) + fila('Técnico', r.tecnico) + '</div>'
+      + '<div class="rcn-card rcn-sec"><h4>Daño y causa</h4><p>' + esc(r.causa || '—') + '</p></div>'
+      + '<details class="rcn-card" data-rcn-sec="fotos"' + (ab.fotos ? ' open' : '') + '><summary>Fotografías del daño <span style="font-weight:600;color:' + GR + ';font-size:12.5px">' + (nF ? '(' + nF + ')' : '') + '</span></summary><div class="rcn-in">' + fotosHTML + '</div></details>'
+      + '<details class="rcn-card" data-rcn-sec="firmas"' + (ab.firmas ? ' open' : '') + '><summary>Firmas <span style="font-weight:600;color:' + GR + ';font-size:12.5px">(' + ((r.firmaTaller ? 1 : 0) + (r.firma ? 1 : 0)) + '/2)</span></summary><div class="rcn-in"><div style="display:flex;gap:14px;padding-top:4px">'
+      + firma('Encargado de taller', r.firmaTaller) + firma('Encargado de área', r.firma) + '</div></div></details>'
+      + '<button type="button" class="rcn-pdf" onclick="rcCompartirPDF(\'' + ids(r.id) + '\')"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>Compartir PDF</button>'
+      + '<div class="rcn-mas">'
+      + '<button type="button" onclick="rcCompartir(\'' + ids(r.id) + '\')" style="background:#fff;color:' + AZ + ';border:1px solid #c9d4e3">📤 Compartir imagen</button>'
+      + '<button type="button" onclick="rcEditarPin(\'' + ids(r.id) + '\')" style="background:#fff;color:' + AZ + ';border:1px solid #c9d4e3">✏️ Editar</button>'
+      + (!cobrado ? '<button type="button" onclick="rcMarcarCobrado(\'' + ids(r.id) + '\')" style="background:#e5f7e0;color:#1a5c1a;border:1px solid #bbf7d0">✔ Cobrado</button>' : '')
+      + ((typeof RC_ELIMINAR !== 'undefined' && RC_ELIMINAR) ? '<button type="button" onclick="rcEliminar(\'' + ids(r.id) + '\')" style="background:#fdeaea;color:#c00;border:1px solid #f5c6c6;flex:0 0 auto">🗑</button>' : '')
+      + '</div></div>';
+    ov.onclick = function(){ ov.remove(); };
+    ov.querySelector('[data-rcn="cerrar"]').onclick = function(){ ov.remove(); };
+    [].forEach.call(ov.querySelectorAll('details[data-rcn-sec]'), function(d){ d.addEventListener('toggle', function(){ (_abiertos[id] = _abiertos[id] || {})[d.getAttribute('data-rcn-sec')] = d.open; }); });
+    document.body.appendChild(ov); if(sc) ov.querySelector('.rcn').scrollTop = sc;
+  };
+
+  // ── documento para el cliente (imagen y PDF) ──
+  function caja(ancho, pad){ var c = document.createElement('div'); c.style.cssText = 'position:fixed;left:-10000px;top:0;width:' + ancho + 'px;background:#fff;font-family:"DM Sans",Arial,Helvetica,sans-serif;color:#1d2433;padding:' + (pad || '22px 26px') + ';box-sizing:border-box'; return c; }
+  var titulo = function(t){ return '<div style="display:flex;align-items:center;gap:8px;margin:16px 0 8px"><span style="width:5px;height:20px;background:' + CIAN + ';border-radius:2px"></span><span style="font-size:17px;font-weight:800;color:' + AZ + '">' + t + '</span></div>'; };
+  function encabezado(r){
+    var fila = function(k, v){ return v ? '<tr><td style="padding:7px 10px;font-weight:800;font-size:13px;border-bottom:1px solid #e3e8ef;width:40%">' + k + '</td><td style="padding:7px 10px;font-size:13px;border-bottom:1px solid #e3e8ef">' + esc(v) + '</td></tr>' : ''; };
+    return '<div style="display:flex;justify-content:space-between;align-items:center;gap:16px"><div><div style="font-size:26px;font-weight:800;color:' + AZ + ';line-height:1.1">Reporte de cobro</div><div style="font-size:16px;color:#344054;margin-top:3px;font-weight:600;letter-spacing:.3px">' + esc(r.correlativo) + '</div></div>'
+      + '<img src="' + logoNexo(52) + '" style="height:48px;width:auto"></div>'
+      + '<div style="height:2px;background:' + CIAN + ';margin:12px 0 14px"></div>'
+      + '<table style="width:100%;border-collapse:collapse;border-top:1px solid #e3e8ef">' + fila('Cliente', r.cliente) + fila('Equipo', r.equipoTxt) + fila('Fecha del daño', fecha(r.fechaDano || r.fecha)) + fila('Orden de reparación', r.ordenCorrelativo) + fila('Técnico', r.tecnico) + '</table>'
+      + titulo('Daño y causa') + '<div style="font-size:13.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;padding:0 4px">' + esc(r.causa || '—') + '</div>'
+      + '<div style="height:1px;background:' + CIAN + ';opacity:.7;margin:14px 0 0"></div>';
+  }
+  function firmas(r){
+    var f = function(t, img){ return '<div style="flex:1;text-align:center"><div style="height:70px;display:flex;align-items:flex-end;justify-content:center">' + (img ? '<img src="' + img + '" style="max-height:66px;max-width:100%;object-fit:contain">' : '') + '</div>'
+      + '<div style="border-top:1px solid #344054;margin:2px 10px 0;padding-top:5px;font-size:13px">' + t + '</div></div>'; };
+    return '<div style="display:flex;gap:28px;margin-top:22px">' + f('Encargado de taller', r.firmaTaller) + f('Encargado de área', r.firma) + '</div>'
+      + '<div style="font-size:11px;color:#667085;font-style:italic;margin-top:18px">Generado desde NEXO</div>';
+  }
+  // documento completo de una pieza (Compartir imagen)
+  window._rcConstruirDOM = function(r, sinFotos){
+    var c = caja(560), fotos = sinFotos ? [] : (r.fotos || []).filter(Boolean);
+    c.innerHTML = encabezado(r)
+      + (fotos.length ? titulo('Fotografías del daño') + '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">' + fotos.map(function(f, i){ return '<div><img src="' + f + '" style="width:100%;height:170px;object-fit:cover;border-radius:8px;border:1px solid #e3e8ef;display:block"><div style="font-size:12px;font-weight:700;margin-top:4px">Foto ' + (i + 1) + '</div></div>'; }).join('') + '</div>' : '')
+      + firmas(r);
+    return c;
+  };
+  async function aCanvas(html, ancho, pad){
+    await _cargarHtml2Canvas();
+    var c = caja(ancho, pad); c.innerHTML = html; document.body.appendChild(c);
+    await Promise.all(Array.from(c.querySelectorAll('img')).map(function(img){ return (img.complete && img.naturalWidth > 0) ? Promise.resolve() : new Promise(function(ok){ img.onload = ok; img.onerror = ok; setTimeout(ok, 4000); }); }));
+    try{ return await html2canvas(c, { scale: 2, backgroundColor: '#ffffff' }); } finally { c.remove(); }
+  }
+  function dims(src){ return new Promise(function(ok){ var im = new Image(); im.onload = function(){ ok({ w: im.naturalWidth || 4, h: im.naturalHeight || 3 }); }; im.onerror = function(){ ok({ w: 4, h: 3 }); }; im.src = src; }); }
+  // PDF: encabezado + datos + daño (imagen) → fotos numeradas, completas, en dos columnas → firmas y pie
+  window._rcPdfBlob = async function(r){
+    await _cargarJsPDF();
+    var pdf = new window.jspdf.jsPDF({ unit: 'mm', format: 'letter' }), M = 14, W = pdf.internal.pageSize.getWidth() - M * 2, H = pdf.internal.pageSize.getHeight(), ANCHO = 720, y = M;
+    var LOGO = logoNexo(40);
+    var hoja = function(){ pdf.addPage(); try{ pdf.addImage(LOGO, 'PNG', M + W - 30, 8, 30, 12); }catch(e){} return 24; };
+    var pegar = async function(cv, partir){   // canvas a lo ancho; si no cabe: se parte por tramos (texto) o pasa entero a la hoja siguiente
+      var pxmm = cv.width / W, alto = cv.height / pxmm;
+      if(!partir){ if(y + alto > H - M) y = hoja(); pdf.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', M, y, W, alto); y += alto; return; }
+      var desde = 0; while(desde < cv.height){ var cabe = Math.floor((H - M - y) * pxmm); if(cabe < 40){ y = hoja(); continue; }
+        var tramo = Math.min(cabe, cv.height - desde), c2 = document.createElement('canvas'); c2.width = cv.width; c2.height = tramo;
+        c2.getContext('2d').drawImage(cv, 0, desde, cv.width, tramo, 0, 0, cv.width, tramo);
+        pdf.addImage(c2.toDataURL('image/jpeg', 0.92), 'JPEG', M, y, W, tramo / pxmm); y += tramo / pxmm; desde += tramo; } };
+    await pegar(await aCanvas(encabezado(r), ANCHO, '22px 26px 4px'), true);
+    var fotos = (r.fotos || []).filter(Boolean);
+    if(fotos.length){
+      var tit = await aCanvas(titulo('Fotografías del daño'), ANCHO, '0 26px 2px'); await pegar(tit, false);
+      var D = await Promise.all(fotos.map(dims)), PX = W * 26 / ANCHO, X0 = M + PX, AW = W - PX * 2, gap = 5, cw = (AW - gap) / 2, maxH = 64;
+      for(var i = 0; i < fotos.length; i += 2){
+        var h1 = Math.min(cw * D[i].h / D[i].w, maxH), h2 = i + 1 < fotos.length ? Math.min(cw * D[i + 1].h / D[i + 1].w, maxH) : 0, fh = Math.max(h1, h2) + 7;
+        if(y + fh > H - M) y = hoja();
+        [[i, h1, X0], [i + 1, h2, X0 + cw + gap]].forEach(function(x){ if(x[0] >= fotos.length) return; var d = D[x[0]], w = Math.min(cw, x[1] * d.w / d.h);
+          try{ pdf.addImage(fotos[x[0]], 'JPEG', x[2] + (cw - w) / 2, y, w, x[1]); }catch(e){ try{ pdf.addImage(fotos[x[0]], 'PNG', x[2] + (cw - w) / 2, y, w, x[1]); }catch(_){} }
+          pdf.setFont('helvetica', 'bold'); pdf.setFontSize(9); pdf.setTextColor(29, 36, 51); pdf.text('Foto ' + (x[0] + 1), x[2] + (cw - w) / 2, y + x[1] + 4.5); });
+        y += fh + 3;
+      }
+    }
+    await pegar(await aCanvas(firmas(r), ANCHO, '4px 26px 16px'), false);
+    return pdf.output('blob');
+  };
+  window.rcCompartirPDF = async function(id){
+    try{
+      var r = _rcLista().find(function(x){ return x.id === id; }); if(!r) return;
+      if(_rcFotosPend(r)){ toast('Cargando fotografías…'); _rcHidratar(r, function(){ rcCompartirPDF(id); }); return; }
+      toast('Generando PDF…');
+      var blob = await window._rcPdfBlob(r), nombre = String(r.correlativo || 'Reporte_cobro').replace(/[^\w\-]+/g, '_');
+      try{ var file = new File([blob], nombre + '.pdf', { type: 'application/pdf' });
+        if(navigator.canShare && navigator.canShare({ files: [file] })){ await navigator.share({ files: [file], title: nombre }); toast('📄 PDF compartido ✓'); return; } }
+      catch(err){ if(err && err.name === 'AbortError') return; }
+      var url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+      if(w) toast('📄 PDF abierto en otra pestaña'); else { var a = document.createElement('a'); a.href = url; a.download = nombre + '.pdf'; a.click(); toast('📄 PDF generado'); }
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 60000);
+    }catch(err){ toast('Error al generar el PDF: ' + ((err && err.message) || err), true); }
+  };
 })();
 </script>
 </body>
