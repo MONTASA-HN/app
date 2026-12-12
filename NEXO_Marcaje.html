@@ -11,6 +11,7 @@
    "https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js": "sha384-f6/UpzjTjIXASlp20cArQsaRh1EvHVJd5kegy/gYR9W2D0a32TnEqUEiW4Zm/5O0",
    "https://www.gstatic.com/firebasejs/9.23.0/firebase-auth-compat.js": "sha384-xD1t9dGSVKobUztxDkv6xUI0H4AnFz0NxwlgDJJ7FDlblG9xxr1Z9iauCZuJYj6p",
    "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js": "sha384-vtjasyidUo0kW94K5MXDXntzOJpQgBKXmE7e2Ga4LG0skTTLeBi97eFAXsqewJjw",
+   "https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js": "sha384-TKzdYxq/t9UpLrJcIQu2hpfQg+oSoJVDkhWcS4zuzQmzQTBx5gSMhINXD2uGv0jw",
    "https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js": "sha384-b5Ya4Bq3qCyz39m2ISh+4DxjAIljdeFwK/BsXLuj9gugaNwAcj/ia15fxNZL9Nlx",
    "https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js": "sha384-8FWZA6BGMXhsfO+BLtrJK0We6gg5o1JyO8xQm6peWDEUs17ACA5ziE/NIAkl9z2k"
   };
@@ -38,7 +39,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='fe03c5fd39f0';
+  var APP_VERSION='ffca6e5c75e9';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -248,11 +249,21 @@ html.emb .pie{ display:none; }
     sanjuan: { nombre: 'San Juan',      empresa: 'MONHACO',   lat: 15.62333869934082,  lng: -87.94237518310547,  radio: 150, orden: 3 },
     zip1:    { nombre: 'ZIP Choloma 1', empresa: 'MONHACO',   lat: 15.6030862,         lng: -87.9581776,         radio: 150, orden: 4 }
   };
-  var LIB = { jsqr: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', qr: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js' };
+  var LIB = { jsqr: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.js', qr: 'https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js', xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js',
+    xlsxColor: 'https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js' };   // (2026-12-12) el Excel con letras rojas necesita la versión con estilos
   // Llegadas tarde y salidas antes con el HORARIO LABORAL de la ficha: rrhh/horasExtrasGer/horarios/<raíz>/<id> = { lv: { entra, sale },
   // sab: { entra, sale } | null } (el mismo que usa Gerencia para las horas extras; RRHH lo edita en la ficha). Domingo no labora.
+  // (2026-12-12, Miguel) el teléfono del empleado lee SU horario (reglas v14) para pedirle la justificación de la llegada tarde o la salida
+  // antes en ese momento: es OBLIGATORIA (la marca queda guardada con su hora, pero no está «lista» hasta que la justifica; si cierra la app,
+  // al abrirla le sale primero). La de ubicación (⚠️ GPS) sigue con «Después» (decisión de Miguel).
   var TOLERANCIA_MIN = 5;   // Elia (cuestionario 10/12): 5 minutos de tolerancia para la entrada
   var DIAS_JUSTIFICAR = 30;  // el empleado puede justificar hasta 30 días atrás
+  // (2026-12-12, Miguel) OFICIAL DESDE EL LUNES 14/12/2026 A LAS 00:00: lo de antes fue de prueba y se borra de la base. Desde esa hora la app
+  // ya no lo toma en cuenta en ningún lado (marcas, justificaciones, olvidos, Excel), aunque todavía no se haya borrado.
+  var INICIO_OFICIAL = new Date(2026, 11, 14).getTime(), DIA_OFICIAL = '2026-12-14';
+  function oficial(){ return Date.now() >= INICIO_OFICIAL; }
+  function vale(ts){ return !oficial() || +ts >= INICIO_OFICIAL; }
+  function valeDia(d){ return !oficial() || String(d || '') >= DIA_OFICIAL; }
   var TS = firebase.database.ServerValue.TIMESTAMP;
   var db = window._fbDB, auth = firebase.auth(), user = null;
   var S = { uid: null, tel: undefined, sol: undefined, acc: null, admin: false, yo: '', sedes: {}, codigos: {}, sols: {}, tels: {}, fichas: null, fichaPorK: {},
@@ -321,6 +332,25 @@ html.emb .pie{ display:none; }
   }
   function estadoJus(rev){ var r = rev || {}; return r.estado === 'aceptada' ? '<span class="tag ok">✅ Aceptada</span>' : r.estado === 'rechazada' ? '<span class="tag mal">❌ No aceptada</span>' : '<span class="tag info">⏳ En revisión</span>'; }
   function faltaTxt(f){ return f === 'entrada' ? 'No marcó la entrada' : f === 'salida' ? 'No marcó la salida' : 'No marcó en todo el día'; }
+  function motivoTxt(mo){ return mo === 'tarde' ? 'Llegada tarde' : mo === 'antes' ? 'Salida antes de la hora' : 'Marca con aviso'; }
+  // turno de ese día según el horario de la ficha: undefined = sin horario · null = no labora ese día (domingo, o sábado sin horario)
+  function turnoDe(hf, dia){ if(!hf || !hf.lv) return undefined; var wd = new Date(dia + 'T12:00:00').getDay(); return wd >= 1 && wd <= 5 ? hf.lv : wd === 6 ? (hf.sab || null) : null; }
+  function inicioDia(dia){ var a = String(dia).split('-'); return new Date(+a[0], +a[1] - 1, +a[2]).getTime(); }
+  // (2026-12-12, Miguel) ¿esta marca del empleado es una LLEGADA TARDE o una SALIDA ANTES? Igual que el cuadro de RRHH: cuenta la PRIMERA
+  // entrada del día (más de TOLERANCIA_MIN después de su hora) y la ÚLTIMA salida (antes de su hora). Esa justificación es obligatoria.
+  function tardeAntes(m, L, hf){
+    if(!m || !m.ts || m.manual) return null;
+    var dia = isoDia(new Date(m.ts)), tu = turnoDe(hf, dia); if(!tu) return null;
+    var mismo = function(x){ return x && x.id !== m.id && x.tipo === m.tipo && x.ts && isoDia(new Date(x.ts)) === dia; };
+    if(m.tipo === 'entrada'){
+      if((L || []).some(function(x){ return mismo(x) && x.ts < m.ts; })) return null;
+      var x = Math.floor((m.ts - (inicioDia(dia) + minDe(tu.entra) * 60000)) / 60000);
+      return x > TOLERANCIA_MIN ? { motivo: 'tarde', min: x, txt: 'Llegaste ' + durTxt(x) + ' tarde (entras a las ' + hTxt(tu.entra) + ')' } : null;
+    }
+    if(m.tipo !== 'salida' || (L || []).some(function(x){ return mismo(x) && x.ts > m.ts; })) return null;
+    var y = Math.floor((inicioDia(dia) + minDe(tu.sale) * 60000 - m.ts) / 60000);
+    return y > 0 ? { motivo: 'antes', min: y, txt: 'Saliste ' + durTxt(y) + ' antes de tu hora (sales a las ' + hTxt(tu.sale) + ')' } : null;
+  }
 
   // ── marcas de hoy guardadas en ESTE teléfono (por si todavía no llegaron las de la base) ──
   function hoyLocal(){ var L = []; try{ L = JSON.parse(localStorage.getItem('nxm_hoy_' + S.uid) || '[]'); }catch(e){} var d = isoDia(new Date()); return L.filter(function(x){ return x && x.ts && isoDia(new Date(x.ts)) === d; }); }
@@ -356,11 +386,17 @@ html.emb .pie{ display:none; }
     });
   }
   // lo del propio empleado: sus marcas y sus justificaciones (las reglas solo dejan consultar las suyas, por uid)
+  // (2026-12-12) SU horario laboral (reglas v14: cada teléfono lee solo el de su ficha). Sin permiso o sin horario → null (no se le pide nada).
+  function cargarHorario(){
+    if(!(S.tel && S.tel.activo && S.tel.empresa && S.tel.emp)) return Promise.resolve(null);
+    var k = S.tel.empresa + '|' + S.tel.emp; if(S.miHorarioK === k && S.miHorario !== undefined) return Promise.resolve(S.miHorario);
+    return leer('rrhh/horasExtrasGer/horarios/' + S.tel.empresa + '/' + S.tel.emp).then(function(v){ S.miHorarioK = k; S.miHorario = v && v.lv ? v : null; return S.miHorario; });
+  }
   function cargarMias(){
     if(!(S.tel && S.tel.activo)) return Promise.resolve();
     var q = function(n){ return db.ref('marcaje/' + n).orderByChild('uid').equalTo(S.uid).limitToLast(80).once('value').then(function(s){ return lista(s.val()); }, function(){ return []; }); };
-    return Promise.all([q('marcas'), q('justificaciones')]).then(function(r){
-      S.mias = r[0]; S.misJus = r[1];
+    return Promise.all([q('marcas'), q('justificaciones'), cargarHorario()]).then(function(r){
+      S.mias = r[0].filter(function(m){ return m && m.ts && vale(m.ts); }); S.misJus = r[1].filter(function(j){ return valeDia(j.dia); });
       return Promise.all(S.misJus.map(function(j){ return leer('marcaje/revisiones/' + j.id).then(function(v){ S.misRev[j.id] = v; }); }));
     }).then(function(){ if(S.tab === 'marcar' || !S.admin) render(); });
   }
@@ -376,6 +412,7 @@ html.emb .pie{ display:none; }
     $('app').innerHTML = h;
     pintarTabs();
     if(S.admin && S.tab === 'marcas') pintarTabla();
+    if(!S.admin || S.tab === 'marcar') setTimeout(revisarPendientes, 0);
   }
   function pintarTabs(){
     var el = $('tabs'); if(!el) return;
@@ -413,14 +450,14 @@ html.emb .pie{ display:none; }
   function vJusEmpleado(){
     if(!S.mias) return '<div class="muted centro" style="margin-top:8px">Cargando tus marcas…</div>';
     var lim = Date.now() - DIAS_JUSTIFICAR * 864e5, J = S.misJus || [];
-    var P = S.mias.filter(function(m){ return m.ts >= lim && avisoUbic(m) && !J.some(function(j){ return j.tipo === 'marca' && j.marca === m.id; }); }).sort(function(a, b){ return b.ts - a.ts; });
+    var P = S.mias.filter(function(m){ return m.ts >= lim && (avisoUbic(m) || tardeAntes(m, S.mias, S.miHorario)) && !J.some(function(j){ return j.tipo === 'marca' && j.marca === m.id; }); }).sort(function(a, b){ return b.ts - a.ts; });
     var h = '';
     if(P.length) h += '<div class="card" style="border-color:#f5b400;background:#fffaf0"><div class="tit" style="font-size:15px">📝 Por justificar (' + P.length + ')</div><div class="muted">RRHH pide el motivo de estas marcas.</div>'
-      + P.map(function(m){ return '<div class="m"><span>' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' ' + fHora(m.ts) + ' · ' + fFecha(m.ts) + '<br><span class="muted">' + esc(avisoUbic(m)) + '</span></span><button class="btn b-az mini" data-a="jusMarca" data-id="' + esc(m.id) + '">Justificar</button></div>'; }).join('') + '</div>';
+      + P.map(function(m){ return '<div class="m"><span>' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' ' + fHora(m.ts) + ' · ' + fFecha(m.ts) + '<br><span class="muted">' + esc([(tardeAntes(m, S.mias, S.miHorario) || {}).txt, avisoUbic(m)].filter(Boolean).join(' · ')) + '</span></span><button class="btn b-az mini" data-a="jusMarca" data-id="' + esc(m.id) + '">Justificar</button></div>'; }).join('') + '</div>';
     var L = J.slice().sort(function(a, b){ return (b.creado || 0) - (a.creado || 0); }).slice(0, 8);
     h += '<div class="card"><div class="tit" style="font-size:15px">📝 Justificaciones</div><div class="muted">Si no pudiste marcar (por ejemplo, estabas con un cliente), explícalo aquí.</div>'
-      + '<button class="btn b-cl" style="margin-top:10px" data-a="jusDia">Justificar un día sin marcar</button>'
-      + (L.length ? '<div style="margin-top:8px">' + L.map(function(j){ return '<div class="m"><span>' + fDia(j.dia) + ' · ' + esc(j.tipo === 'dia' ? faltaTxt(j.falta) : 'Marca con aviso') + '<br><span class="muted">«' + esc(j.texto) + '»</span></span>' + estadoJus(S.misRev[j.id]) + '</div>'; }).join('') + '</div>' : '')
+      + '<div><button class="btn b-cl mini" style="margin-top:10px" data-a="jusDia">Justificar un día sin marcar</button></div>'   // (2026-12-12, Miguel) más pequeño
+      + (L.length ? '<div style="margin-top:8px">' + L.map(function(j){ return '<div class="m"><span>' + fDia(j.dia) + ' · ' + esc(j.tipo === 'dia' ? faltaTxt(j.falta) : motivoTxt(j.motivo)) + '<br><span class="muted">«' + esc(j.texto) + '»</span></span>' + estadoJus(S.misRev[j.id]) + '</div>'; }).join('') + '</div>' : '')
       + '</div>';
     return h;
   }
@@ -446,9 +483,44 @@ html.emb .pie{ display:none; }
       enviarJus(Object.assign({}, base, { texto: t.slice(0, 500) })).then(function(){ ov.remove(); toast('✓ Justificación enviada a RRHH'); }).catch(function(){ b.disabled = false; toast('No se pudo enviar (¿sin señal?). Intenta de nuevo', true); });
     };
   }
-  function jusMarca(id){ var m = (S.mias || []).filter(function(x){ return x.id === id; })[0]; if(!m) return; pedirJus({ tipo: 'marca', marca: id, dia: isoDia(new Date(m.ts)) }, (m.tipo === 'entrada' ? 'Entrada' : 'Salida') + ' ' + fHora(m.ts) + ' del ' + fFecha(m.ts) + ' · ' + sedeNom(m.sede) + ' — ' + avisoUbic(m)); }
+  // (2026-12-12, Miguel) LLEGADA TARDE / SALIDA ANTES: la justificación es obligatoria. La ventana no tiene «Después» ni se cierra hasta mandarla.
+  function cajaObligatoria(m, enMarca){
+    var ta = tardeAntes(m, (S.mias || []).concat(hoyLocal()), S.miHorario) || { txt: '' }, u = avisoUbic(m), TIPO = m.tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
+    return '<div class="centro"><div class="big">📝</div><div class="tit">' + (enMarca ? 'Falta un paso: tu justificación' : 'Falta tu justificación') + '</div>'
+      + '<div class="muted">' + (enMarca ? 'Tu ' + TIPO + ' quedó guardada a las <b>' + fHora(m.ts) + '</b>, pero no está lista hasta que digas el motivo.'
+        : TIPO + ' de las <b>' + fHora(m.ts) + '</b> del ' + fFecha(m.ts) + ' · ' + esc(sedeNom(m.sede)) + '. Antes de seguir, di el motivo.') + '</div></div>'
+      + '<div class="tag av" style="margin-top:12px;white-space:normal;display:block">⚠️ ' + esc(ta.txt) + '</div>'
+      + (u ? '<div class="tag av" style="margin-top:6px;white-space:normal;display:block">⚠️ ' + esc(u) + '</div>' : '')
+      + '<label class="campo">¿Por qué? (RRHH lo revisa)</label><textarea id="j-txt" rows="4" maxlength="500" placeholder="' + (ta.motivo === 'antes' ? 'Ej.: salí a dejar un repuesto al cliente' : 'Ej.: el bus se atrasó') + '"></textarea>'
+      + '<button class="btn b-az" style="margin-top:12px" data-j>Enviar justificación</button>'
+      + '<div class="muted centro" style="margin-top:8px">Es obligatoria: sin ella RRHH no da por buena la marca.</div>';
+  }
+  function conectarObligatoria(ov, m, listo){
+    var bj = ov.querySelector('[data-j]');
+    bj.onclick = function(){
+      var t = (ov.querySelector('#j-txt').value || '').trim(); if(t.length < 3){ toast('Escribe el motivo', true); return; } bj.disabled = true;
+      var ta = tardeAntes(m, (S.mias || []).concat(hoyLocal()), S.miHorario);
+      enviarJus({ tipo: 'marca', marca: m.id, dia: isoDia(new Date(m.ts)), motivo: ta ? ta.motivo : '', texto: t.slice(0, 500) }).then(listo)
+        .catch(function(){ bj.disabled = false; toast('No se pudo enviar (¿sin señal?). Intenta de nuevo: sin esto la marca no queda lista', true); });
+    };
+  }
+  function obligatorias(){
+    if(!S.mias || !S.miHorario) return [];
+    var lim = Date.now() - DIAS_JUSTIFICAR * 864e5, J = S.misJus || [];
+    return S.mias.filter(function(m){ return m.ts >= lim && !J.some(function(j){ return j.tipo === 'marca' && j.marca === m.id; }) && tardeAntes(m, S.mias, S.miHorario); }).sort(function(a, b){ return a.ts - b.ts; });
+  }
+  // al abrir la app (o volver a «Marcar») con una pendiente: le sale primero y no puede hacer nada más hasta mandarla
+  function revisarPendientes(){
+    if(enCurso || document.getElementById('ov-oblig') || (S.admin && S.tab !== 'marcar')) return;
+    var m = obligatorias()[0]; if(!m) return;
+    var ov = modal(cajaObligatoria(m, false)); ov.id = 'ov-oblig';
+    conectarObligatoria(ov, m, function(){ ov.remove(); toast('✓ Justificación enviada a RRHH'); setTimeout(revisarPendientes, 300); });
+  }
+  function jusMarca(id){ var m = (S.mias || []).filter(function(x){ return x.id === id; })[0]; if(!m) return;
+    if(tardeAntes(m, S.mias, S.miHorario)){ if(document.getElementById('ov-oblig')) return; var ov = modal(cajaObligatoria(m, false)); ov.id = 'ov-oblig'; conectarObligatoria(ov, m, function(){ ov.remove(); toast('✓ Justificación enviada a RRHH'); setTimeout(revisarPendientes, 300); }); return; }
+    pedirJus({ tipo: 'marca', marca: id, dia: isoDia(new Date(m.ts)) }, (m.tipo === 'entrada' ? 'Entrada' : 'Salida') + ' ' + fHora(m.ts) + ' del ' + fFecha(m.ts) + ' · ' + sedeNom(m.sede) + ' — ' + avisoUbic(m)); }
   function jusDia(){
-    var hoyI = isoDia(new Date()), d0 = new Date(); d0.setDate(d0.getDate() - DIAS_JUSTIFICAR); var min = isoDia(d0);
+    var hoyI = isoDia(new Date()), d0 = new Date(); d0.setDate(d0.getDate() - DIAS_JUSTIFICAR); var min = isoDia(d0); if(oficial() && min < DIA_OFICIAL) min = DIA_OFICIAL;
     var ov = modal('<div class="tit">📝 Justificar un día sin marcar</div><label class="campo">Fecha</label><input type="date" id="jd-f" max="' + hoyI + '" min="' + min + '" value="' + hoyI + '">'
       + '<label class="campo">¿Qué no marcaste?</label><select id="jd-q"><option value="dia">No marqué en todo el día</option><option value="entrada">No marqué la entrada</option><option value="salida">No marqué la salida</option></select>'
       + '<label class="campo">¿Por qué?</label><textarea id="jd-t" rows="4" maxlength="500" placeholder="Ej.: estuve todo el día con un cliente en ..."></textarea>'
@@ -495,7 +567,7 @@ html.emb .pie{ display:none; }
     var sede = S.sedes[q.sede], TIPO = tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
     var ov = modal('<div class="centro" id="mk"><div class="big">📍</div><div class="tit">Leyendo tu ubicación…</div><div class="muted">' + TIPO + ' en ' + esc(sede.nombre) + '</div></div>');
     function paso(ico, tit, txt){ var b = ov.querySelector('#mk'); if(b) b.innerHTML = '<div class="big">' + ico + '</div><div class="tit">' + tit + '</div><div class="muted">' + (txt || '') + '</div>'; }
-    ubicacion().then(function(g){
+    Promise.all([ubicacion(), cargarHorario()]).then(function(r){ var g = r[0];
       paso('⏳', 'Guardando tu marca…', TIPO + ' en ' + esc(sede.nombre));
       var id = db.ref('marcaje/marcas').push().key;
       var m = { uid: S.uid, emp: S.tel.emp, empresa: S.tel.empresa, sede: q.sede, codigo: q.codigo, tipo: tipo, ts: { '.sv': 'timestamp' }, tsTel: Date.now(), gps: g.gps, disp: dispositivo(), v: String(window._nxVersion || '') };
@@ -504,6 +576,14 @@ html.emb .pie{ display:none; }
         ts = +ts || Date.now();
         var hecha = Object.assign({}, m, { id: id, ts: ts }); delete hecha.codigo;
         (S.mias = S.mias || []).push(hecha); guardarHoy({ id: id, tipo: tipo, sede: q.sede, ts: ts });
+        if(tardeAntes(hecha, S.mias.concat(hoyLocal()), S.miHorario)){   // (2026-12-12, Miguel) obligatoria: no se le dice «lista» hasta justificar
+          ov.id = 'ov-oblig'; ov.querySelector('.caja').innerHTML = cajaObligatoria(hecha, true);
+          conectarObligatoria(ov, hecha, function(){ ov.id = '';
+            ov.querySelector('.caja').innerHTML = '<div class="centro"><div class="big">✅</div><div class="tit" style="font-size:22px">' + TIPO + ' lista</div><div style="font-size:34px;font-weight:800;color:var(--az);margin:6px 0">' + fHora(ts) + '</div>'
+              + '<div class="muted">' + esc(sede.nombre) + ' · ' + fFecha(ts) + '<br>' + esc(S.tel.nombre) + '<br>Tu justificación ya está con RRHH.</div><button class="btn b-az" style="margin-top:16px" data-x>Listo</button></div>'; });
+          try{ navigator.vibrate && navigator.vibrate(120); }catch(e){}
+          return;
+        }
         var aviso = avisoUbic(hecha);
         var nota = aviso ? '<div class="tag av" style="margin-top:12px;white-space:normal">⚠️ ' + esc(g.gps !== 'ok' ? 'No se pudo leer tu ubicación' + (g.gps === 'denegado' ? ' (está bloqueada en el teléfono)' : '') : 'Tu ubicación salió ' + aviso.replace(/^A /, 'a ')) + '. La marca se guardó, pero RRHH pide el motivo:</div>'
           + '<textarea id="j-txt" rows="3" maxlength="500" style="margin-top:10px" placeholder="Ej.: estaba en la sede pero el GPS no agarró señal"></textarea>'
@@ -710,7 +790,7 @@ html.emb .pie{ display:none; }
   // ── RRHH / GERENCIA: MARCAS ──
   function vMarcas(){
     var f = S.f;
-    if(!f.desde){ var d = new Date(); f.hasta = isoDia(d); d.setDate(d.getDate() - 6); f.desde = isoDia(d); }
+    if(!f.desde){ var d = new Date(); f.hasta = isoDia(d); d.setDate(d.getDate() - 6); f.desde = isoDia(d); if(oficial() && f.desde < DIA_OFICIAL) f.desde = DIA_OFICIAL; }
     var opE = '<option value="">Todas las empresas</option>' + MARCAN.map(function(e){ return '<option value="' + e.raiz + '"' + (f.emp === e.raiz ? ' selected' : '') + '>' + e.nombre + '</option>'; }).join('');
     var opS = '<option value="">Todas las sedes</option>' + ordenSedes().map(function(k){ return '<option value="' + k + '"' + (f.sede === k ? ' selected' : '') + '>' + esc(S.sedes[k].nombre) + '</option>'; }).join('');
     if(!S.marcas && !S.cargando) setTimeout(cargarMarcas, 0);
@@ -730,7 +810,7 @@ html.emb .pie{ display:none; }
     S.cargando = true; S.marcas = null; pintarTabla();
     var q = function(n, c, x, y){ return db.ref('marcaje/' + n).orderByChild(c).startAt(x).endAt(y).once('value').then(function(s){ return lista(s.val()); }); };
     Promise.all([asegurarFichas(), q('marcas', 'ts', t0, t1), q('justificaciones', 'dia', f.desde, f.hasta), leer('marcaje/revisiones'), q('manuales', 'ts', t0, t1)]).then(function(r){
-      S.marcas = r[1].filter(function(m){ return m && m.ts; }); S.jus = r[2]; S.revs = r[3] || {}; S.manuales = r[4];
+      S.marcas = r[1].filter(function(m){ return m && m.ts && vale(m.ts); }); S.jus = r[2].filter(function(j){ return valeDia(j.dia); }); S.revs = r[3] || {}; S.manuales = r[4].filter(function(x){ return vale(x.ts); });
       S.cargando = false; pintarTabla();
     }).catch(function(){ S.cargando = false; S.marcas = []; pintarTabla(); toast('No se pudieron leer las marcas (¿sin señal o sin permiso?)', true); });
   }
@@ -758,13 +838,14 @@ html.emb .pie{ display:none; }
       if(!sal) av.push(g.dia < hoyIso ? { n: 'av', t: 'Sin salida' } : { n: 'info', t: 'Aún sin salida' });
       for(var i = 1; i < g.M.length; i++) if(g.M[i].tipo === g.M[i - 1].tipo){ av.push({ n: 'av', t: g.M[i].tipo === 'entrada' ? 'Dos entradas seguidas' : 'Dos salidas seguidas' }); break; }
       // horario laboral de su ficha (lunes a viernes / sábado; domingo no labora)
-      var hf = ((S.horarios || {})[g.emp] || {})[g.id], wd = new Date(g.dia + 'T12:00:00').getDay(), tu = !hf || !hf.lv ? undefined : (wd >= 1 && wd <= 5 ? hf.lv : wd === 6 ? (hf.sab || null) : null);
+      var hf = ((S.horarios || {})[g.emp] || {})[g.id], tu = turnoDe(hf, g.dia);
+      var sinJus = function(m){ return m.manual || g.J.some(function(j){ return j.tipo === 'marca' && j.marca === m.id; }) ? '' : ' · sin justificar'; };
       g.tarde = 0; g.antes = 0; g.turno = tu;
       if(tu === undefined){ if(S.horarios) av.push({ n: 'info', t: 'Sin horario laboral en su ficha' }); }
       else if(tu === null){ if(g.M.length) av.push({ n: 'info', t: 'Día que no labora según su horario' }); }
       else { var a0 = g.dia.split('-'), base = new Date(+a0[0], +a0[1] - 1, +a0[2]).getTime(), te = base + minDe(tu.entra) * 60000, tsal = base + minDe(tu.sale) * 60000;
-        if(ent){ var x = Math.floor((ent.ts - te) / 60000); if(x > TOLERANCIA_MIN){ g.tarde = x; av.push({ n: 'av', t: 'Llegó ' + durTxt(x) + ' tarde (entra ' + hTxt(tu.entra) + ')' }); } }
-        if(sal){ var y = Math.floor((tsal - sal.ts) / 60000); if(y > 0){ g.antes = y; av.push({ n: 'av', t: 'Salió ' + durTxt(y) + ' antes (sale ' + hTxt(tu.sale) + ')' }); } } }
+        if(ent){ var x = Math.floor((ent.ts - te) / 60000); if(x > TOLERANCIA_MIN){ g.tarde = x; av.push({ n: 'av', t: 'Llegó ' + durTxt(x) + ' tarde (entra ' + hTxt(tu.entra) + ')' + sinJus(ent) }); } }
+        if(sal){ var y = Math.floor((tsal - sal.ts) / 60000); if(y > 0){ g.antes = y; av.push({ n: 'av', t: 'Salió ' + durTxt(y) + ' antes (sale ' + hTxt(tu.sale) + ')' + sinJus(sal) }); } } }
       g.M.forEach(function(m){ m.avisos.forEach(function(a){ av.push(a); }); });
       g.ent = ent; g.sal = sal; g.tiempo = ent && sal && sal.ts > ent.ts ? sal.ts - ent.ts : null; g.avisos = av;
       // si todas las justificaciones del día están aceptadas, el día ya no cuenta como «con aviso»
@@ -787,9 +868,10 @@ html.emb .pie{ display:none; }
   function celdaMarca(m){ if(!m) return '<span class="muted">—</span>'; var mal = m.avisos.some(function(a){ return a.n === 'av'; }); return '<b>' + fHora(m.ts) + '</b> <span class="tag ' + (m.manual ? 'info' : mal ? 'av' : 'ok') + '">' + (m.manual ? '✍️' : mal ? '⚠️' : '✅') + '</span><span class="s">' + esc(sedeNom(m.sede)) + '</span>'; }
   function jusHTML(j){
     var r = S.revs[j.id] || {};
-    return '<div class="jus"><b>📝 ' + esc(j.tipo === 'dia' ? faltaTxt(j.falta) : 'Justificó la marca') + ':</b> «' + esc(j.texto) + '» <span class="muted">(' + fFecha(j.creado) + ')</span> ' + estadoJus(r)
+    return '<div class="jus"><b>📝 ' + esc(j.tipo === 'dia' ? faltaTxt(j.falta) : j.motivo === 'tarde' ? 'Justificó la llegada tarde' : j.motivo === 'antes' ? 'Justificó la salida antes' : 'Justificó la marca') + ':</b> «' + esc(j.texto) + '» <span class="muted">(' + fFecha(j.creado) + ')</span> ' + estadoJus(r)
       + (r.estado ? ' <span class="muted">por ' + esc(r.por || '') + '</span>' : '')
-      + '<div class="fila2" style="margin-top:6px"><button class="btn b-az mini" data-a="revisar" data-j="' + esc(j.id) + '" data-e="aceptada">✅ Aceptar</button><button class="btn b-rojo mini" data-a="revisar" data-j="' + esc(j.id) + '" data-e="rechazada">❌ No aceptar</button></div></div>';
+      // (2026-12-12, Miguel) ya revisada (aceptada o no) → sin botones
+      + (r.estado ? '' : '<div class="fila2" style="margin-top:6px"><button class="btn b-az mini" data-a="revisar" data-j="' + esc(j.id) + '" data-e="aceptada">✅ Aceptar</button><button class="btn b-rojo mini" data-a="revisar" data-j="' + esc(j.id) + '" data-e="rechazada">❌ No aceptar</button></div>') + '</div>';
   }
   function pintarTabla(){
     var el = $('tbl'); if(!el) return;
@@ -833,6 +915,7 @@ html.emb .pie{ display:none; }
         if(!sel){ toast('Elige al empleado', true); return; }
         var a = fe.split('-'), hh = ho.split(':'); var ts = new Date(+a[0], +a[1] - 1, +a[2], +hh[0], +hh[1]).getTime();
         if(!(ts > 0) || ts > Date.now()){ toast('Revisa la fecha y la hora (no puede ser en el futuro)', true); return; }
+        if(!vale(ts)){ toast('El marcaje es oficial desde el 14/12/2026: no se agregan marcas de antes', true); return; }
         if(jefe.length < 3){ toast('Escribe qué jefe lo confirmó', true); return; }
         if(mot.length < 3){ toast('Escribe el motivo', true); return; }
         b.disabled = true;
@@ -845,17 +928,43 @@ html.emb .pie{ display:none; }
     var mo = prompt('¿Por qué se anula esta marca agregada por RRHH?'); if(mo == null) return; mo = mo.trim(); if(mo.length < 3){ toast('Escribe el motivo', true); return; }
     db.ref('marcaje/manuales/' + id + '/anulada').set({ por: S.yo || 'Gerencia/RRHH', porUid: S.uid, en: TS, motivo: mo.slice(0, 200) }).then(function(){ toast('✓ Marca anulada'); cargarMarcas(); }).catch(function(){ toast('No se pudo anular', true); });
   }
+  // (2026-12-12, Miguel) el Excel va SEPARADO POR EMPLEADO (en orden alfabético) y cada uno de la fecha más vieja a la más nueva, para ver mejor
+  // sus marcas; en ROJO la entrada que pasó de su hora (más de los 5 min de tolerancia, lo mismo que «Llegada tarde») y la salida antes de su hora.
   function excel(){
     if(!S.marcas){ toast('Primero toca «Ver»', true); return; }
-    cargarLib(LIB.xlsx).then(function(){
-      var R = filtradas(), X = window.XLSX;
-      var r1 = R.map(function(g){ return { 'Fecha': fDia(g.dia), 'Empleado': g.nombre, 'Empresa': nomEmp(g.emp), 'Entrada': g.ent ? fHora(g.ent.ts) : '', 'Sede de entrada': g.ent ? sedeNom(g.ent.sede) : '', 'Salida': g.sal ? fHora(g.sal.ts) : '', 'Sede de salida': g.sal ? sedeNom(g.sal.sede) : '', 'Tiempo': g.tiempo != null ? hm(g.tiempo) : '',
-        'Horario del día': g.turno ? hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : (g.turno === null ? 'No labora' : 'Sin horario'), 'Llegada tarde (min)': g.tarde || '', 'Salida antes (min)': g.antes || '', 'Avisos': g.avisos.map(function(a){ return a.t; }).join(' · '), 'Justificación': g.jusTxt || '' }; });
-      var r2 = []; R.forEach(function(g){ g.M.forEach(function(m){ r2.push({ 'Fecha': fDia(g.dia), 'Hora': fHora(m.ts), 'Empleado': g.nombre, 'Empresa': nomEmp(g.emp), 'Tipo': m.tipo === 'entrada' ? 'Entrada' : 'Salida', 'Sede': sedeNom(m.sede),
-        'Origen': m.manual ? 'Agregada por ' + (m.por || 'RRHH') + ' (confirmó ' + (m.confirmadoPor || '') + ': ' + (m.motivo || '') + ')' : 'Teléfono',
-        'Distancia a la sede (m)': m.gps === 'ok' ? Math.round(m.dist || 0) : '', 'Precisión GPS (m)': m.gps === 'ok' ? (m.prec || 0) : '', 'Latitud': m.gps === 'ok' ? m.lat : '', 'Longitud': m.gps === 'ok' ? m.lng : '',
-        'Mapa': m.gps === 'ok' ? 'https://www.google.com/maps?q=' + m.lat + ',' + m.lng : '', 'Teléfono': m.disp || '', 'Avisos': m.avisos.map(function(a){ return a.t; }).join(' · ') }); }); });
-      var wb = X.utils.book_new(), h1 = X.utils.json_to_sheet(r1), h2 = X.utils.json_to_sheet(r2);
+    cargarLib(LIB.xlsxColor).then(function(){
+      var X = window.XLSX, R = filtradas().slice().sort(function(a, b){ return a.nombre.localeCompare(b.nombre, 'es') || (a.emp + '|' + a.id).localeCompare(b.emp + '|' + b.id) || (a.dia < b.dia ? -1 : a.dia > b.dia ? 1 : 0); });
+      var ROJO = { font: { bold: true, color: { rgb: 'C00000' } } }, CAB = { font: { bold: true, color: { rgb: 'FFFFFF' } }, fill: { patternType: 'solid', fgColor: { rgb: '1F3864' } }, alignment: { vertical: 'center', wrapText: true } },
+        GRU = { font: { bold: true, sz: 12, color: { rgb: '1F3864' } }, fill: { patternType: 'solid', fgColor: { rgb: 'DDEBF7' } } }, NOTA = { font: { italic: true, color: { rgb: '555555' } } };
+      var grupos = []; R.forEach(function(g){ var k = g.emp + '|' + g.id, u = grupos[grupos.length - 1]; if(!u || u.k !== k) grupos.push(u = { k: k, nombre: g.nombre, emp: g.emp, D: [] }); u.D.push(g); });
+      var nota = 'En rojo: entrada más de ' + TOLERANCIA_MIN + ' min después de su horario (llegada tarde) y salida antes de su horario. Horario = el de su ficha.';
+      function hoja(cab, filasDe){
+        var A = [cab], rojos = [], grus = [], mer = [];
+        grupos.forEach(function(u, i){
+          if(i) A.push([]);
+          grus.push(A.length); mer.push({ s: { r: A.length, c: 0 }, e: { r: A.length, c: cab.length - 1 } });
+          A.push([u.nombre + ' · ' + nomEmp(u.emp) + ' · ' + u.D.length + ' día' + (u.D.length === 1 ? '' : 's')]);
+          filasDe(u).forEach(function(f){ (f.rojo || []).forEach(function(c){ rojos.push([A.length, c]); }); A.push(f.v); });
+        });
+        A.push([]); var rn = A.length; A.push([nota]);
+        var sh = X.utils.aoa_to_sheet(A), ec = function(r, c){ return X.utils.encode_cell({ r: r, c: c }); };
+        cab.forEach(function(x, c){ if(sh[ec(0, c)]) sh[ec(0, c)].s = CAB; });
+        grus.forEach(function(r){ for(var c = 0; c < cab.length; c++){ var a = ec(r, c); if(!sh[a]) sh[a] = { t: 's', v: '' }; sh[a].s = GRU; } });
+        rojos.forEach(function(p){ var a = ec(p[0], p[1]); if(sh[a]) sh[a].s = ROJO; });
+        if(sh[ec(rn, 0)]) sh[ec(rn, 0)].s = NOTA;
+        sh['!merges'] = mer;
+        return sh;
+      }
+      var h1 = hoja(['Fecha', 'Empleado', 'Empresa', 'Entrada', 'Sede de entrada', 'Salida', 'Sede de salida', 'Tiempo', 'Horario del día', 'Llegada tarde (min)', 'Salida antes (min)', 'Avisos', 'Justificación'], function(u){
+        return u.D.map(function(g){ return { rojo: (g.tarde ? [3, 9] : []).concat(g.antes ? [5, 10] : []), v: [fDia(g.dia), g.nombre, nomEmp(g.emp), g.ent ? fHora(g.ent.ts) : '', g.ent ? sedeNom(g.ent.sede) : '', g.sal ? fHora(g.sal.ts) : '', g.sal ? sedeNom(g.sal.sede) : '', g.tiempo != null ? hm(g.tiempo) : '',
+          g.turno ? hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : (g.turno === null ? 'No labora' : 'Sin horario'), g.tarde || '', g.antes || '', g.avisos.map(function(a){ return a.t; }).join(' · '), g.jusTxt || ''] }; }); });
+      var h2 = hoja(['Fecha', 'Hora', 'Empleado', 'Empresa', 'Tipo', 'Sede', 'Origen', 'Distancia a la sede (m)', 'Precisión GPS (m)', 'Latitud', 'Longitud', 'Mapa', 'Teléfono', 'Avisos'], function(u){
+        var F = []; u.D.forEach(function(g){ g.M.forEach(function(m){ F.push({ rojo: (m === g.ent && g.tarde) || (m === g.sal && g.antes) ? [1] : [], v: [fDia(g.dia), fHora(m.ts), g.nombre, nomEmp(g.emp), m.tipo === 'entrada' ? 'Entrada' : 'Salida', sedeNom(m.sede),
+          m.manual ? 'Agregada por ' + (m.por || 'RRHH') + ' (confirmó ' + (m.confirmadoPor || '') + ': ' + (m.motivo || '') + ')' : 'Teléfono',
+          m.gps === 'ok' ? Math.round(m.dist || 0) : '', m.gps === 'ok' ? (m.prec || 0) : '', m.gps === 'ok' ? m.lat : '', m.gps === 'ok' ? m.lng : '',
+          m.gps === 'ok' ? 'https://www.google.com/maps?q=' + m.lat + ',' + m.lng : '', m.disp || '', m.avisos.map(function(a){ return a.t; }).join(' · ')] }); }); });
+        return F; });
+      var wb = X.utils.book_new();
       h1['!cols'] = [12, 32, 14, 12, 16, 12, 16, 14, 22, 12, 12, 50, 50].map(function(w){ return { wch: w }; });
       h2['!cols'] = [12, 11, 32, 14, 9, 16, 40, 12, 12, 11, 11, 40, 20, 50].map(function(w){ return { wch: w }; });
       X.utils.book_append_sheet(wb, h1, 'Resumen por día'); X.utils.book_append_sheet(wb, h2, 'Todas las marcas');

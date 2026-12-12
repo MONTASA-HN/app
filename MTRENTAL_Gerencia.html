@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ede56e64ef33';
+  var APP_VERSION='3cf62015881d';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -19228,6 +19228,48 @@ async function _mantCompartirAviso(equipoId){
     return p;
   }
   function usados(p){ return (p.registros || []).filter(function(g){ return String(g.entra || '').trim() || String(g.sale || '').trim() || String(g.desc || '').trim(); }); }
+  // ══ (2026-12-12, Miguel) IMPORTAR MARCAS DEL MARCAJE ══ al reporte de la quincena que está abierto: para el personal de Mantenimiento y
+  // Logística (los mismos de «Agregar persona»), la PRIMERA entrada y la ÚLTIMA salida de cada día, TAL CUAL las marcaron (también las
+  // olvidadas que agregó RRHH; las anuladas no). Solo llena los días VACÍOS: lo que ya está escrito no se toca y todo sigue editable
+  // («hay arreglos con empleados que van más allá del marcaje»). Los días con una sola marca no se pasan: se avisan para escribirlos a mano.
+  // El marcaje es oficial desde el 14/12/2026 a las 00:00: lo de antes no se pasa.
+  var INICIO_MARCAJE = new Date(2026, 11, 14).getTime();
+  function importarMarcas(){
+    var ed = st.ed; if(!ed || st.importando) return;
+    var dias = diasPer(ed.per), a = dias[0].split('-'), b = dias[dias.length - 1].split('-'), p2 = function(n){ return (n < 10 ? '0' : '') + n; };
+    var t0 = Math.max(new Date(+a[0], +a[1] - 1, +a[2]).getTime(), INICIO_MARCAJE), t1 = new Date(+b[0], +b[1] - 1, +b[2], 23, 59, 59, 999).getTime();
+    if(t1 < t0) return dialogo('📥 Importar marcas', 'El marcaje es oficial desde el <b>14/12/2026</b>: esta quincena no tiene marcas.', [{ t: 'Entendido', p: 1 }]);
+    st.importando = true; pintar();
+    var q = function(n){ return db().ref('marcaje/' + n).orderByChild('ts').startAt(t0).endAt(t1).once('value').then(function(s){ return s.val() || {}; }); };
+    Promise.all([q('marcas'), q('manuales')]).then(function(r){
+      var G = {}, dia = function(ts){ var d = new Date(+ts); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }, hh = function(ts){ var d = new Date(+ts); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+      [r[0], r[1]].forEach(function(V, j){ Object.keys(V).forEach(function(id){ var m = V[id];
+        if(!m || !(+m.ts >= t0) || +m.ts > t1 || !m.emp || !m.empresa || (j === 1 && m.anulada) || (m.tipo !== 'entrada' && m.tipo !== 'salida')) return;
+        var k = m.empresa + '|' + m.emp, d = dia(m.ts), x = ((G[k] = G[k] || {})[d] = G[k][d] || { e: 0, s: 0 });
+        if(m.tipo === 'entrada' && (!x.e || +m.ts < x.e)) x.e = +m.ts;
+        if(m.tipo === 'salida' && (!x.s || +m.ts > x.s)) x.s = +m.ts; }); });
+      var E = {}; elegibles().forEach(function(x){ E[x.key] = x; });
+      var nDias = 0, pers = {}, ya = 0, solas = [], antes = JSON.parse(JSON.stringify(ed));
+      Object.keys(G).forEach(function(k){ var el = E[k]; if(!el) return;   // solo Mantenimiento y Logística (activos)
+        Object.keys(G[k]).sort().forEach(function(d){ var x = G[k][d]; if(dias.indexOf(d) < 0) return;
+          if(!x.e || !x.s || x.s <= x.e){ solas.push(el.nombre + ' · ' + d.split('-').reverse().slice(0, 2).join('/') + (x.e && !x.s ? ' (solo entrada)' : !x.e && x.s ? ' (solo salida)' : '')); return; }
+          var p = ed.personas[k];
+          if(!p) p = ed.personas[k] = completar({ raiz: el.raiz, empId: el.empId, nombre: el.nombre, depto: el.depto, cargo: el.cargo, horario: el.horario, registros: [] }, ed.per);
+          var g = p.registros.filter(function(z){ return z.fecha === d; });
+          if(g.some(function(z){ return String(z.entra || '').trim() || String(z.sale || '').trim(); })){ ya++; return; }   // ya escrito: no se toca
+          var r0 = g[0]; if(!r0){ r0 = { fecha: d, entra: '', sale: '', desc: '' }; p.registros.push(r0); p.registros.sort(function(u, v){ return u.fecha < v.fecha ? -1 : u.fecha > v.fecha ? 1 : 0; }); }
+          r0.entra = hh(x.e); r0.sale = hh(x.s); p.listo = false; nDias++; pers[k] = 1; }); });
+      st.importando = false;
+      if(nDias){ respaldar(antes, 'antes de importar marcas'); guardarBorrador(); }
+      pintar();
+      var np = Object.keys(pers).length;
+      dialogo('📥 Importar marcas', (nDias ? 'Se llenaron <b>' + nDias + ' día' + (nDias === 1 ? '' : 's') + '</b> de <b>' + np + ' persona' + (np === 1 ? '' : 's') + '</b> con la primera entrada y la última salida que marcaron. Revisa y corrige lo que haga falta: todo sigue editable.'
+          : 'No hubo días nuevos para llenar.')
+        + (ya ? '<br><br>' + ya + ' día' + (ya === 1 ? '' : 's') + ' ya tenía' + (ya === 1 ? '' : 'n') + ' horas escritas y no se tocaron.' : '')
+        + (solas.length ? '<br><br><b>Con una sola marca (escríbelos a mano si trabajó):</b><br>' + solas.slice(0, 20).map(esc).join('<br>') + (solas.length > 20 ? '<br>… y ' + (solas.length - 20) + ' más' : '') : ''),
+        [{ t: 'Entendido', p: 1 }]);
+    }).catch(function(){ st.importando = false; pintar(); avisar('No se pudieron leer las marcas (¿sin señal?). Intenta de nuevo.', true); });
+  }
   function pintarEditor(){
     var ed = st.ed, per = ed.per, fer = feriados(per), dias = diasPer(per);
     var card = 'background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin-bottom:12px';
@@ -19237,7 +19279,9 @@ async function _mantCompartirAviso(equipoId){
     var ferQ = dias.filter(function(d){ return fer[d]; });
     var h = '<div style="font-size:22px;font-weight:600;margin-bottom:2px">⏱ Reporte de horas extras</div><div style="font-size:14px;font-weight:700;color:var(--accent);margin-bottom:6px">Trabajadas ' + esc(tit(per).toLowerCase()) + '</div>'
       + '<div style="font-size:12.5px;color:var(--text2);margin-bottom:12px">Por cada día que trabajó extra: hora de entrada y de salida <b>en 24 h (17:30 o 1730) o con am/pm (5:30 pm)</b>; los días vacíos no cuentan. NEXO cuenta como extra lo que queda fuera del horario de su ficha: 25 % de 5:00 am a 7:00 pm · 50 % de 7:01 a 10:00 pm · 75 % de 10:01 pm a 4:59 am · 100 % domingo y feriados. Si sale después de las 12:00 am, pon la hora tal cual (pasa al día siguiente). Redondeo por día y por porcentaje al 0.5 más cercano.'
-      + (ferQ.length ? ' <b>Feriados en esta quincena:</b> ' + ferQ.map(function(d){ return d.split('-')[2] + '/' + d.split('-')[1] + ' ' + esc(fer[d]); }).join(', ') + '.' : '') + ' Lo escrito se guarda en este equipo mientras no guardes el reporte.</div>';
+      + (ferQ.length ? ' <b>Feriados en esta quincena:</b> ' + ferQ.map(function(d){ return d.split('-')[2] + '/' + d.split('-')[1] + ' ' + esc(fer[d]); }).join(', ') + '.' : '') + ' Lo escrito se guarda en este equipo mientras no guardes el reporte.</div>'
+      + '<div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px"><button type="button" data-he="importar" style="' + btn2 + ';padding:9px 14px"' + (st.importando ? ' disabled' : '') + '>' + (st.importando ? 'Importando…' : '📥 Importar marcas del marcaje') + '</button>'
+      + '<span style="font-size:12px;color:var(--text2)">Pasa la primera entrada y la última salida de cada día del personal de Mantenimiento y Logística. Solo llena días vacíos: lo escrito no se toca.</span></div>';
     var ks = Object.keys(ed.personas).sort(function(a, b){ return ed.personas[a].raiz.localeCompare(ed.personas[b].raiz) || ed.personas[a].nombre.localeCompare(ed.personas[b].nombre, 'es'); });
     var totales = { h25: 0, h50: 0, h75: 0, h100: 0, total: 0 };
     ks.forEach(function(k){ var p = ed.personas[k], c = calc(p, per), malos = {}; c.errores.forEach(function(e){ malos[e.i] = e.error; });
@@ -19383,6 +19427,7 @@ async function _mantCompartirAviso(equipoId){
     if(a === 'fer-agregar'){ var ff = (document.getElementById('heg-fer-f') || {}).value, nn = String((document.getElementById('heg-fer-n') || {}).value || '').trim(); if(!ff || !nn){ alert('Escribe la fecha y el nombre del feriado.'); return; } return guardarFeriado(ff, nn); }
     if(!st.ed) return;
     if(a === 'hor'){ ev.preventDefault(); return cambiarHorario(b.getAttribute('data-k')); }
+    if(a === 'importar') return importarMarcas();   // (2026-12-12, Miguel)
     if(a === 'listo'){ var k1 = b.getAttribute('data-k'), p1 = st.ed.personas[k1]; if(!p1) return; var c1 = calc(p1, st.ed.per);
       if(c1.errores.length){ alert('Corrige antes de guardar a ' + p1.nombre + ':\n• ' + c1.errores.map(function(e){ var g = p1.registros[e.i] || {}; return (g.fecha ? g.fecha.split('-').reverse().join('/') + ': ' : '') + e.error; }).join('\n• ')); return; }
       p1.listo = true; guardarBorrador(); pintar();
