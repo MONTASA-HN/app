@@ -750,3 +750,23 @@ Resultado de NX-COM-0022, según el boceto aprobado y las decisiones del propiet
 2. **Vista móvil.** «← Cobros», título, correlativo y estado: ámbar «Pendiente de cobro», verde «Cobrado» con su fecha. Datos agrupados, con la orden de reparación solo si está enlazada. «Daño y causa» aparte. «Fotografías del daño» y «Firmas» desplegables, que se quedan abiertas al volver a dibujarse. «Compartir PDF» destacado; Compartir imagen, Editar, Cobrado y Eliminar siguen con sus permisos actuales.
 3. **PDF.** Encabezado blanco con título y correlativo a la izquierda, logotipo NEXO (el vector del encabezado de las apps, convertido a imagen para que salga en el PDF) a la derecha y separador cian. Tabla de datos, «Daño y causa» y fotos numeradas en dos columnas, completas: si no caben, pasan a la hoja siguiente, con el logo pequeño arriba. Firmas de encargado de taller y de área, con la línea vacía si falta alguna, y pie «Generado desde NEXO». El estado no va en el PDF.
 4. **Verificación.** Datos ficticios (22/22): con 2 fotos y firmas, cobrado sin fotos ni firmas, y 10 fotos con descripción larga (3 hojas, sin cortes). Compartir con la hoja del teléfono, cancelar sin error y abrir el PDF cuando no hay hoja de compartir. El diseño se revisó en las cuatro apps; las pruebas anteriores de Logística, Técnicos y Gerencia siguen bien.
+
+### NX-COM-0025
+
+- **Fecha y hora:** 2026-12-12T08:32:46-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Quitar el menú duplicado del inicio de Comercial MT e integrar los avisos.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONTASA_Comercial.html` y `version.json`. Avisos publicados en `8279fc9a6d5b1a748589af2917d7917efbb4aa69`.
+- **Requiere autorización del propietario:** Miguel pidió que Claude arregle la navegación e implemente los avisos en Comercial MT. Sigue el flujo vigente del repositorio para la publicación.
+
+**Contenido**
+
+1. En Comercial MT aparecen al mismo tiempo el menú hamburguesa y los botones viejos «Flota», «Órdenes» y «Agenda» encima del contenido al abrir la app. Quita esa fila duplicada y deja el menú hamburguesa como navegación. El inicio debe seguir abriendo Flota. Conserva el acceso desde el menú a Flota, Órdenes, Agenda, Notificaciones y Marcar, con la sección actual identificada. Quita las referencias a la fila vieja que queden en el cambio de vista y en Marcaje.
+2. ChatGPT ya publicó el módulo de avisos en Comercial MT. Revisa `main` antes de trabajar y conserva esa implementación. Comprueba que «Notificaciones» se abra desde el menú y que muestre solo avisos de mantenimiento preventivo de equipos de clientes identificados por `esEquipoCliente`. La flota propia debe quedar fuera aunque esté alquilada. La única acción por aviso es «Compartir aviso», con la tarjeta de NEXO. El aviso debe seguir disponible mientras la orden esté abierta y desaparecer al completar el mantenimiento o al marcar el aviso como completado en Gerencia o Supervisión, sin recargar.
+3. Antes de cerrar, prueba el inicio en pantalla de teléfono, el regreso a Flota desde Marcaje y el acceso a los avisos desde el menú. Con datos de ejemplo verifica el filtro de equipos, el retiro automático del aviso y la acción de compartir. Confirma el resultado aquí con una respuesta vinculada.
