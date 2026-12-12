@@ -107,7 +107,7 @@ window._nxSpecFuera = function(spec){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='dc60d870c7b3';
+  var APP_VERSION='9d7ce412f6b4';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1536,6 +1536,12 @@ window._img = function(u){ u = String(u == null ? '' : u).trim(); return /^(data
     <button id="com-seg-ag" onclick="comShowVista('agenda')" style="flex:1;padding:11px;border-radius:10px;border:1px solid var(--border2);background:var(--surface);color:var(--text2);font-size:14px;font-weight:600;cursor:pointer">📅 Agenda</button>
   </div>
 
+  <section id="tab-notif-com" hidden aria-labelledby="com-notif-titulo">
+    <h2 id="com-notif-titulo" style="font-size:18px;margin-bottom:4px;color:var(--accent)">Notificaciones</h2>
+    <p style="color:var(--text2);font-size:13px;margin-bottom:14px">Mantenimiento preventivo de equipos de clientes</p>
+    <div id="com-notif-lista" aria-live="polite"></div>
+  </section>
+
   <!-- RESUMEN DE FLOTA -->
   <div id="com-flota" style="margin-bottom:20px"></div>
 
@@ -2616,6 +2622,7 @@ function _estaVendido(e){
     if(!DB.equipos||!DB.equipos.length) DB.equipos = JSON.parse(JSON.stringify(EQUIPOS_INICIALES));
     if(!DB.vendidos||!DB.vendidos.length) DB.vendidos = JSON.parse(JSON.stringify(VENDIDOS_INICIALES));
     window._fbReady = true;
+    _comNotif.render();
     if(ownWrite) return;
     renderFlota(); renderEquipos();
     var _tor=document.getElementById('tab-ordenes'); if(_tor && _tor.style.display!=='none' && typeof renderOrdenesCom==='function') renderOrdenesCom();
@@ -3204,6 +3211,178 @@ function renderAgenda(){
   h+='<div style="font-size:11px;color:var(--text3);margin-top:6px">Desliza a los lados para ver a todos los técnicos.</div>';
   cont.innerHTML=h;
 }
+
+// Comercial consulta los mismos preventivos y avisos completados que Gerencia y Supervisión.
+// Escucha solo mientras la pantalla está abierta para no cargar órdenes al iniciar Comercial.
+const _comNotif = (function(){
+  let visible = false;
+  let lecturas = {};
+  let desconectar = [];
+  let error = false;
+  let compartiendo = false;
+
+  function fechaLocal(valor){
+    if(!valor) return new Date(NaN);
+    const partes = /^(\d{4})-(\d{2})-(\d{2})$/.exec(valor);
+    return partes ? new Date(+partes[1], +partes[2]-1, +partes[3]) : new Date(valor);
+  }
+
+  function calcular(equipos, preventivos, completadas, hoy){
+    const ultimos = new Map();
+    for(const p of _toArr(preventivos)){
+      if(!p || !(p.completado || p.estado === 'Completado')) continue;
+      const fecha = fechaLocal(p.fechaFin || p.fechaCompletado);
+      if(isNaN(fecha)) continue;
+      const anterior = ultimos.get(p.equipoId);
+      if(!anterior || fecha > anterior.fecha) ultimos.set(p.equipoId, {p, fecha});
+    }
+
+    const avisos = [];
+    for(const eq of equipos){
+      if(!eq || !eq.id || !eq.esEquipoCliente || eq.esGenerico) continue;
+      const ultimo = ultimos.get(eq.id);
+      if(!ultimo) continue;
+      const correlativo = ultimo.p.correlativo || 'sin-orden';
+      const clave = eq.id + '_' + correlativo;
+      if(completadas && Object.prototype.hasOwnProperty.call(completadas, clave) && completadas[clave]) continue;
+
+      const proxima = new Date(ultimo.fecha);
+      proxima.setMonth(proxima.getMonth() + (Number(eq.intervaloMantMeses) || 3));
+      const dias = Math.round((proxima - hoy) / 86400000);
+      if(dias <= 7) avisos.push({eq, ultimo: ultimo.p, dias, clave});
+    }
+    return avisos.sort((a, b) => a.dias - b.dias);
+  }
+
+  function vigentes(){
+    if(!visible || error || !('preventivos' in lecturas) || !('notifCompletadas' in lecturas)) return [];
+    const hoy = new Date();
+    hoy.setHours(0, 0, 0, 0);
+    return calcular(DB.equipos, lecturas.preventivos, lecturas.notifCompletadas, hoy);
+  }
+  var NEXO_SVG = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 160 64\"><g transform=\"translate(-14 -10) scale(0.84)\"><path d=\"M24 20 L54 48 H38 V76 Q38 80 34 80 H28 Q24 80 24 76 Z\" fill=\"#038dcc\"/><path d=\"M76 80 L46 52 H62 V24 Q62 20 66 20 H72 Q76 20 76 24 Z\" fill=\"#6cbc97\"/></g><text x=\"56\" y=\"47\" font-family=\"DM Sans,Segoe UI,Helvetica Neue,Arial,sans-serif\" font-size=\"40\" fill=\"#0f2a4a\" font-weight=\"800\" letter-spacing=\"1\">EXO</text></svg>";
+  var _logo = null;
+  // El logo como imagen PNG (se dibuja una sola vez); la promesa se cumple cuando ya está listo
+  function logoNexo(){
+    if(_logo) return _logo;
+    _logo = new Promise(function(ok){
+      var hecho = false, fin = function(v){ if(hecho) return; hecho = true; if(!v) _logo = null; ok(v); };
+      var im = new Image();
+      im.onload = function(){ try{ var K = 6, c = document.createElement('canvas'); c.width = 160 * K; c.height = 64 * K; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); fin(c.toDataURL('image/png')); }catch(e){ fin(im.src); } };
+      im.onerror = function(){ fin(''); };
+      im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(NEXO_SVG);
+      setTimeout(function(){ fin(''); }, 5000);
+    });
+    return _logo;
+  }
+  function esc(t){ return String(t == null ? '' : t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
+  function estadoDe(d){
+    var dias = function(n){ return n + ' día' + (n === 1 ? '' : 's'); };
+    if(d > 0) return { grande: 'En ' + dias(d), chico: 'Próximo mantenimiento', fondo: '#fff4dc', borde: '#f2cf86', color: '#8a5a00' };
+    if(d === 0) return { grande: 'Hoy', chico: 'Toca el mantenimiento preventivo', fondo: '#ffe6d3', borde: '#f3b183', color: '#a34700' };
+    return { grande: 'Hace ' + dias(Math.abs(d)), chico: 'Mantenimiento vencido', fondo: '#fde3e3', borde: '#efaaaa', color: '#a32d2d' };
+  }
+  function bloque(titulo, filas){
+    return '<div style="margin:12px 20px 0;border:1px solid #d5deea;border-radius:12px;overflow:hidden;background:#fff">'
+      + '<div style="background:#1f3864;color:#fff;font-weight:700;font-size:13px;letter-spacing:.3px;padding:8px 14px">' + titulo + '</div>'
+      + filas.map(function(f, i){ return '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:9px 14px;' + (i ? 'border-top:1px solid #edf1f6;' : '') + '">'
+        + '<div style="flex-shrink:0;color:#667085;font-size:13px">' + f[0] + '</div>'
+        + '<div style="min-width:0;text-align:right;font-weight:700;color:#1d2433;font-size:13.5px;overflow-wrap:anywhere;word-break:break-word">' + esc(f[1]) + '</div></div>'; }).join('')
+      + '</div>';
+  }
+  function render(){
+    if(!visible) return;
+    const lista = document.getElementById('com-notif-lista');
+    if(error){ lista.textContent = 'No se pudieron cargar las notificaciones. Vuelve a abrir el módulo para reintentar.'; return; }
+    if(!('preventivos' in lecturas) || !('notifCompletadas' in lecturas)){
+      lista.textContent = 'Cargando notificaciones…';
+      return;
+    }
+    const avisos = vigentes();
+    if(!avisos.length){ lista.textContent = 'No hay avisos pendientes para equipos de clientes.'; return; }
+    lista.innerHTML = avisos.map(function({eq, dias, clave}){
+      const st = estadoDe(dias);
+      const detalle = [eq.marca, eq.modelo || eq.desc, eq.serie].filter(Boolean).join(' · ');
+      return '<article class="card">'
+        + '<h3 class="card-title">' + esc(eq.clienteNombre || eq.cliente || 'Equipo de cliente') + '</h3>'
+        + '<div class="card-sub">' + esc(detalle || eq.codigo || '') + '</div>'
+        + '<div style="margin:10px 0"><span class="badge ' + (dias <= 0 ? 'b-danger' : 'b-warn') + '">' + st.chico + ' · ' + st.grande + '</span></div>'
+        + '<button type="button" class="btn btn-primary" style="min-height:44px" data-com-notif="' + esc(clave) + '">Compartir aviso</button></article>';
+    }).join('');
+  }
+
+  function ver(abrir){
+    if(visible === abrir) return;
+    visible = abrir;
+    document.getElementById('tab-notif-com').hidden = !abrir;
+    lecturas = {};
+    error = false;
+    desconectar.forEach(detener => detener());
+    desconectar = [];
+    if(!abrir) return;
+    if(!window._fbDB){ error = true; render(); return; }
+    render();
+    for(const parte of ['preventivos', 'notifCompletadas']){
+      const ref = window._fbDB.ref('montasa/' + parte);
+      const recibir = snap => { if(visible){ lecturas[parte] = snap.val(); render(); } };
+      ref.on('value', recibir, () => { if(visible){ error = true; render(); } });
+      desconectar.push(() => ref.off('value', recibir));
+    }
+  }
+
+  async function compartir(clave){
+    if(compartiendo) return;
+    if(!vigentes().some(aviso => aviso.clave === clave)){ toast('El aviso ya no está vigente', true); return; }
+    compartiendo = true;
+    let cont;
+    try{
+      await _cargarHtml2Canvas();
+      const logo = await logoNexo();
+      const aviso = vigentes().find(item => item.clave === clave);
+      if(!aviso){ toast('El aviso ya no está vigente', true); return; }
+      const {eq, ultimo: ult} = aviso;
+      const n = {ultimoServicio: ult.servicio, ultimoCorrelativo: ult.correlativo};
+      const fUlt = String(ult.fechaFin || ult.fechaCompletado).slice(0, 10);
+      const fTxt = /^\d{4}-\d{2}-\d{2}$/.test(fUlt) ? fUlt.slice(8, 10) + '/' + fUlt.slice(5, 7) + '/' + fUlt.slice(0, 4) : '—';
+      const st = estadoDe(aviso.dias);
+      cont = document.createElement('div');
+      cont.style.cssText = 'position:fixed;left:-9999px;top:0;width:420px;background:#f4f7fb;font-family:DM Sans,Arial,sans-serif;color:#1d2433';
+      cont.innerHTML =
+        '<div style="background:linear-gradient(135deg,#132f4f,#1f3864);padding:18px 20px;display:flex;justify-content:space-between;align-items:center;gap:14px">'
+        + '<div style="min-width:0;color:#fff;font-size:20px;font-weight:800;line-height:1.22">Aviso de mantenimiento<br>preventivo</div>'
+        + (logo ? '<div style="flex-shrink:0;background:#fff;border-radius:12px;padding:7px 6px 7px 14px"><img src="' + logo + '" alt="NEXO" style="height:40px;width:100px;display:block"></div>' : '') + '</div>'
+        + '<div style="margin:16px 20px 0;padding:14px 16px;border-radius:12px;text-align:center;background:' + st.fondo + ';border:1px solid ' + st.borde + ';color:' + st.color + '">'
+        + '<div style="font-size:30px;font-weight:800;line-height:1.1">' + st.grande + '</div>'
+        + '<div style="font-size:13px;font-weight:700;margin-top:5px">' + st.chico + '</div></div>'
+        + '<div style="padding:16px 20px 2px"><div style="font-size:11px;font-weight:700;letter-spacing:1.2px;color:#667085">CLIENTE</div>'
+        + '<div style="font-size:17px;font-weight:800;color:#1f3864;margin-top:3px;line-height:1.3;overflow-wrap:anywhere">' + esc(eq.clienteNombre || eq.cliente || '—') + '</div></div>'
+        + bloque('Equipo', [['Marca', eq.marca || '—'], ['Modelo', eq.modelo || eq.desc || '—'], ['Serie', eq.serie || '—']])
+        + bloque('Último mantenimiento', [['Servicio', n.ultimoServicio || '—'], ['Fecha', fTxt], ['Orden', n.ultimoCorrelativo || '—']])
+        + '<div style="padding:16px 20px 18px;text-align:center;color:#98a2b3;font-size:11px">Generado por NEXO · ' + new Date().toLocaleDateString('es-HN', { day: '2-digit', month: '2-digit', year: 'numeric' }) + '</div>';
+      document.body.appendChild(cont);
+      const img = cont.querySelector('img');
+      if(img && img.decode) await img.decode();
+      const canvas = await html2canvas(cont, {scale: 2, backgroundColor: '#f4f7fb'});
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+      if(!blob){ toast('No se pudo generar la imagen', true); return; }
+      if(!vigentes().some(item => item.clave === clave)){ toast('El aviso ya no está vigente', true); return; }
+      await _entregarImagen(blob, 'Mantenimiento_' + String(eq.serie || eq.codigo || 'equipo').replace(/[^\w-]+/g, '_'));
+    }catch(err){
+      toast('No se pudo compartir el aviso: ' + err.message, true);
+    }finally{
+      if(cont) cont.remove();
+      compartiendo = false;
+    }
+  }
+
+  document.getElementById('com-notif-lista').addEventListener('click', function(event){
+    const boton = event.target.closest('[data-com-notif]');
+    if(boton) compartir(boton.dataset.comNotif);
+  });
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) render(); });
+  return {ver, render};
+})();
+
 function comShowVista(v){
   var sf=document.getElementById('com-seg-flota'), so=document.getElementById('com-seg-ord'), sa=document.getElementById('com-seg-ag');
   var teq=document.getElementById('tab-equipos'), cf=document.getElementById('com-flota'), tor=document.getElementById('tab-ordenes'), tag=document.getElementById('tab-agenda-com');
@@ -3211,6 +3390,8 @@ function comShowVista(v){
   var off='flex:1;padding:11px;border-radius:10px;border:1px solid var(--border2);background:var(--surface);color:var(--text2);font-size:14px;font-weight:600;cursor:pointer';
   if(sf)sf.style.cssText=off; if(so)so.style.cssText=off; if(sa)sa.style.cssText=off;
   if(teq)teq.style.display='none'; if(cf)cf.style.display='none'; if(tor)tor.style.display='none'; if(tag)tag.style.display='none';
+  _comNotif.ver(v === 'notificaciones');
+  if(v === 'notificaciones') return;
   if(v==='ordenes'){ if(so)so.style.cssText=on; if(tor)tor.style.display='block'; renderOrdenesCom(); }
   else if(v==='agenda'){ if(sa)sa.style.cssText=on; if(tag)tag.style.display='block'; renderAgenda(); }
   else { if(sf)sf.style.cssText=on; if(teq)teq.style.display='block'; if(cf)cf.style.display='block'; }
@@ -4922,12 +5103,13 @@ function _detalleOrdenCom(x, tipo, est){
 // izquierda, como en las demás apps, con esas tres vistas y «⏱ Marcar», que muestra la página de marcaje adentro (NEXO_Marcaje.html?embebido=1)
 // en lugar de esas vistas; al elegir otra (en el menú o arriba), vuelve la suya.
 (function(){
-  var actual = 'flota', MOD = [['flota', '🚜', 'Flota'], ['ordenes', '🔧', 'Órdenes'], ['agenda', '📅', 'Agenda'], ['marcaje', '⏱', 'Marcar']];
+  var actual = 'flota', MOD = [['flota', '🚜', 'Flota'], ['ordenes', '🔧', 'Órdenes'], ['agenda', '📅', 'Agenda'], ['notificaciones', '🔔', 'Notificaciones'], ['marcaje', '⏱', 'Marcar']];
   var OFF = 'flex:1;padding:11px;border-radius:10px;border:1px solid var(--border2);background:var(--surface);color:var(--text2);font-size:14px;font-weight:600;cursor:pointer';
   function caja(){ var c = document.getElementById('com-marcaje'); if(c) return c; var sec = document.getElementById('tab-comercial'); if(!sec) return null;
     c = document.createElement('div'); c.id = 'com-marcaje'; c.style.display = 'none'; c.innerHTML = '<iframe id="nx-marcaje-fr" title="Marcaje" allow="camera; geolocation" style="display:block;width:100%;border:0;border-radius:14px;background:#f3f6fa"></iframe>'; sec.appendChild(c); return c; }
   function ajustar(){ var fr = document.getElementById('nx-marcaje-fr'); if(!fr || !fr.offsetParent) return; fr.style.height = Math.max(420, window.innerHeight - Math.max(0, fr.getBoundingClientRect().top) - 10) + 'px'; }
   function ver(){
+    _comNotif.ver(false);
     var c = caja(); if(!c){ location.href = 'NEXO_Marcaje.html'; return; }
     var fr = c.querySelector('iframe'); if(!fr.getAttribute('src')) fr.setAttribute('src', 'NEXO_Marcaje.html?embebido=1');
     ['tab-equipos', 'com-flota', 'tab-ordenes', 'tab-agenda-com'].forEach(function(id){ var x = document.getElementById(id); if(x) x.style.display = 'none'; });
@@ -4940,7 +5122,7 @@ function _detalleOrdenCom(x, tipo, est){
   function poner(){
     if(!document.getElementById('tab-comercial')) return;
     if(typeof window.comShowVista === 'function' && !window.comShowVista._nxMarcaje){ var orig = window.comShowVista;
-      window.comShowVista = function(v){ actual = v === 'ordenes' || v === 'agenda' || v === 'marcaje' ? v : 'flota'; if(v === 'marcaje'){ ver(); return; }
+      window.comShowVista = function(v){ actual = MOD.some(function(m){ return m[0] === v; }) ? v : 'flota'; if(v === 'marcaje'){ ver(); return; }
         var c = document.getElementById('com-marcaje'); if(c) c.style.display = 'none'; return orig.apply(this, arguments); };
       window.comShowVista._nxMarcaje = 1; }
     if(document.getElementById('nx-menu-fab')) return;
