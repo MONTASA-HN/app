@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='3cf62015881d';
+  var APP_VERSION='75fca72291a3';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -556,6 +556,19 @@ function _rentaAbiertaDe(eid){
   });
 }
 // Ficha: pasar a EN RENTA sin orden pide cliente y motivo. Devuelve false si no se debe guardar.
+// (2026-12-14, Miguel) «Para todo equipo que tenga como cliente taller las palmas, su ubicación debe de ser SAN PEDRO SULA»:
+// al escribir a mano el cliente TALLER LAS PALMAS en la ficha o en un equipo nuevo, la Ubicación pasa sola a SAN PEDRO SULA
+// (se ve al escribirlo y se asegura al guardar). Logística MT hace lo mismo al cerrar una renta o un retiro (_clienteTallerFicha).
+function _esClienteTallerLP(c){ return String(c || '').trim().toUpperCase() === 'TALLER LAS PALMAS'; }
+function _ubicTallerLP(e){
+  if(!e || !_esClienteTallerLP(e.cliente) || String(e.ubicacion || '').trim().toUpperCase() === 'SAN PEDRO SULA') return false;
+  e.ubicacion = 'SAN PEDRO SULA'; return true;
+}
+document.addEventListener('input', function(ev){
+  var t = ev.target, par = t && ({ 'det-cliente': 'det-ubicacion', 'eq-cliente-new': 'eq-ubicacion-new' })[t.id];
+  if(!par || !_esClienteTallerLP(t.value)) return;
+  var u = document.getElementById(par); if(u && String(u.value || '').trim().toUpperCase() !== 'SAN PEDRO SULA') u.value = 'SAN PEDRO SULA';
+});
 function _rentaManualPedir(e, nuevoEstado, cliente){
   if(!e || nuevoEstado !== 'EN RENTA' || e.estado === 'EN RENTA' || _rentaAbiertaDe(e.id)) return true;
   if(!cliente){ alert('Para poner ' + (e.codigo || 'el equipo') + ' EN RENTA sin una orden de renta o entrega, escribe primero el cliente en la ficha.'); return false; }
@@ -6382,6 +6395,7 @@ function guardarDesdeModal(){
       e.ubicacionLink = _ubNuevo;
     }
     e.cliente     = document.getElementById('det-cliente').value.trim();
+    const _ubLP = _ubicTallerLP(e);   // (2026-12-14) cliente TALLER LAS PALMAS → ubicación SAN PEDRO SULA
     e.horometro   = document.getElementById('det-horometro').value.trim();
     if(e.esVehiculo) e.kilometraje = e.horometro;   // el Excel de la flota lee «kilometraje» (T26)
     e.intervaloMantMeses = parseInt(document.getElementById('det-intervalo-mant').value)||3;
@@ -6390,7 +6404,7 @@ function guardarDesdeModal(){
     saveEquipo(e);
     cerrarModal();
     renderEquipos();
-    toast('Equipo actualizado ✓');
+    toast('Equipo actualizado ✓' + (_ubLP ? ' · ubicación SAN PEDRO SULA (Taller Las Palmas)' : ''));
   }, '🔒 Guardar cambios', 'Ingresa tu PIN para guardar los cambios del equipo');
 }
 
@@ -10295,6 +10309,7 @@ function guardarEquipo(){
     if(_r){ alert('⚠️ Ya existe en la flota: ' + (_r.codigo || '') + (_r.serie ? ' (serie ' + _r.serie + ')' : '') + '.\n\nUsa otro código o edita el equipo existente.'); return; }
   }
   DB.equipos.push({id:uid(),codigo,desc,tipo:document.getElementById('eq-tipo').value,marca:document.getElementById('eq-marca').value.trim(),serie:document.getElementById('eq-serie-new').value.trim(),combustible:document.getElementById('eq-combustible').value,ubicacion:document.getElementById('eq-ubicacion-new').value.trim(),cliente:document.getElementById('eq-cliente-new').value.trim(),estado:'DISPONIBLE',horometro:'',observaciones:''});
+  _ubicTallerLP(DB.equipos[DB.equipos.length - 1]);   // (2026-12-14) cliente TALLER LAS PALMAS → ubicación SAN PEDRO SULA
   saveDB(); saveAllEquipos(); toggleForm('form-equipo');
   ['eq-codigo','eq-desc','eq-marca','eq-serie-new','eq-ubicacion-new','eq-cliente-new'].forEach(id=>{ const _el=document.getElementById(id); if(_el) _el.value=''; }); // saltar campos que no existen (T15)
   renderEquipos(); toast('Equipo guardado');
