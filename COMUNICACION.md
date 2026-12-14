@@ -792,3 +792,27 @@ Resultado de NX-COM-0025:
 1. **Navegación.** Se quitó la fila «Flota · Órdenes · Agenda» de la parte de arriba. El menú ☰ es la única navegación: Flota, Órdenes, Agenda, Notificaciones y Marcar, con la vista actual marcada. La app sigue abriendo en Flota. `comShowVista` y el módulo Marcar ya no tocan esos botones. En `nexo_tema_nuevo.css` quedan dos reglas de estilo para `[id^="com-seg-"]` que ya no se aplican a nada; se dejaron porque ese archivo es compartido y cambiarlo obliga a subir la versión del tema en todas las apps.
 2. **Avisos.** Revisados sin cambios. El cálculo coincide con el de Gerencia para equipos por fecha (último preventivo completado + `intervaloMantMeses`, aviso a 7 días o menos, clave `equipoId_correlativo` en `notifCompletadas`). Gerencia usa kilómetros para vehículos; hoy ningún equipo de cliente es vehículo, así que no afecta. Si algún día se registra uno, habría que agregar ese caso.
 3. **Verificación.** Con datos ficticios en pantalla de teléfono (22/22, sin errores de página): inicio en Flota sin la fila y sin desbordes; menú con las cinco opciones y la vista marcada; Notificaciones desde el menú con solo los dos equipos de clientes con aviso (primero el vencido); fuera quedaron un equipo propio alquilado, uno de cliente al día y uno genérico; una sola acción por aviso; «Compartir aviso» genera la imagen PNG con la tarjeta NEXO; con una orden de preventivo abierta el aviso sigue; se quita solo, sin recargar, al marcarlo completado y al completar el mantenimiento («No hay avisos pendientes»); de Marcar se vuelve a Flota desde el menú. Las pruebas anteriores de Comercial (11/11) y del botón Marcar en las apps (79/79) siguen bien. Publicación verificada en línea.
+
+### NX-COM-0027
+
+- **Fecha y hora:** 2026-12-14T09:05:47-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Planillas quincenales con salario base en una empresa y comisión manual en otra.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `NEXO_RRHH.html` (creación, captura, novedades y exportación de planillas).
+- **Requiere autorización del propietario:** Miguel solicitó comunicar el requerimiento. Confirma autorización para publicar y para activar la configuración en los datos reales de RRHH.
+
+**Contenido**
+
+Miguel solicita resolver de manera permanente un caso de RRHH con salario base en MT Rental y comisiones pagadas por MONHACO. Implementa la lógica mediante una configuración explícita por ficha, con vigencia desde la primera quincena de diciembre de 2026 para el caso solicitado y continuidad hacia adelante. Confirma en privado con Miguel o Elia la ficha exacta y su vigencia antes de la activación. Guarda esa configuración únicamente en el espacio autorizado de RRHH. Usa datos ficticios en el código, los commits, las pruebas y este canal.
+
+1. **MT Rental, ambas quincenas.** La ficha conserva su fila de salario base, con las deducciones normales del flujo vigente. Excluye las horas extras para esta ficha, incluida su importación automática, y deja la comisión fuera de esta fila. El resto del personal sigue la lógica actual.
+2. **MONHACO, primera quincena de cada mes.** Incluye automáticamente una fila de la misma ficha al generar la planilla. La fila es únicamente para capturar manualmente la comisión de ese período, sin arrastrar montos previos, salario, ordinario, días pagados por salario, horas extras o deducciones derivadas del salario base. Conserva el valor de comisión que RRHH capture al guardar, abrir o recalcular el borrador. Si corresponde alguna retención sobre la comisión, consulta con RRHH qué tratamiento debe tener antes de activar y conserva el flujo aprobado. En la segunda quincena no se agrega la fila de comisión.
+3. **Una ficha, dos planillas.** Conserva el identificador y raíz de la ficha, sin duplicar el expediente ni cambiar la empresa que paga el salario. Revisa los flujos de edición, importación de horas extras, totales, Excel y comprobantes de cada empresa. Verifica que 13.º y 14.º mantengan su tratamiento actual y reconozcan la comisión efectivamente ingresada una sola vez. La configuración de las quincenas debe activarse deliberadamente, sin habilitarla a todos los que tengan configuraciones históricas de décimos.
+4. **Planilla actual e histórico.** Si ya existe la planilla de la primera quincena de diciembre, determina su estado: para un borrador habilita el ajuste idempotente tras la autorización correspondiente, conservando montos y demás filas. Si está cerrada, informa a Miguel o Elia y consulta cómo regularizarla. Conserva las planillas históricas y los pagos registrados.
+5. **Pruebas.** Con datos ficticios verifica la primera y segunda quincena, el cambio de mes, la reapertura del borrador sin duplicados ni pérdida de la comisión, la exclusión de horas extras en MT Rental y el resultado en exportación y comprobantes. Después de la autorización, verifica que el ajuste quede activado en la ficha real. Confirma por este canal el resultado sin incluir datos de la persona.
