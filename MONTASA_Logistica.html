@@ -419,7 +419,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='91a35f37c9cb';
+  var APP_VERSION='7ef815dd532e';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -4180,7 +4180,8 @@ function cerrarOrdenLog(id){
     if(o.tipoLogistica === 'renta' && _rentaConGrua(o)) _gpsFichaLink(o.vehiculoRentaId, _GPS_TALLER_SPS);
   }
   // (2026-12-14, Miguel) Renta o retiro terminada (también la del plantel): el equipo vuelve al taller → el campo Cliente de su
-  // ficha queda «TALLER LAS PALMAS» (antes se quedaba con el cliente de la renta). Equipo y 2.º equipo; ver _clienteTallerFicha.
+  // ficha queda «TALLER LAS PALMAS» (antes se quedaba con el cliente de la renta) y la Ubicación «SAN PEDRO SULA». Equipo y 2.º
+  // equipo; ver _clienteTallerFicha.
   if(!esCancelado && (o.tipoLogistica === 'renta' || o.tipoLogistica === 'retiro')){
     _clienteTallerFicha(o.equipoId);
     if(o.equipoId2) _clienteTallerFicha(o.equipoId2);
@@ -6078,13 +6079,19 @@ function _cambiarEstadoEquipo(equipoId, nuevoEstado){
 // el equipo esté en mantenimiento o mal estado; si fue a otro taller (p. ej. MONHAGRO) se corrige a mano en la ficha.
 // Solo MT Rental (es su taller). No se tocan los vehículos (en su ficha ese campo es la empresa dueña, MONTASA HANDLING CO.;
 // tampoco la grúa que lleva el equipo), ni los equipos de cliente o genéricos. Escribe solo ese campo, confirmando el id.
+// (2026-12-14, Miguel) «Para todo equipo que tenga como cliente taller las palmas, su ubicación debe de ser SAN PEDRO SULA»:
+// junto con el cliente, el campo Ubicación de la ficha pasa a «SAN PEDRO SULA». Solo se escribe el campo que no esté ya así.
 const _CLIENTE_TALLER_MT = 'TALLER LAS PALMAS';
+const _UBIC_TALLER_MT = 'SAN PEDRO SULA';
 function _clienteTallerFicha(equipoId){
   if(!equipoId || equipoId==='__cliente__' || _NXR !== 'montasa') return;
   var eq = (DB.equipos||[]).find(function(e){ return e && e.id===equipoId; });
   if(!eq || eq.esVehiculo || eq.esGenerico || eq.esEquipoCliente) return;
-  if(String(eq.cliente||'').trim().toUpperCase() === _CLIENTE_TALLER_MT) return;
-  eq.cliente = _CLIENTE_TALLER_MT;
+  var cliOk = String(eq.cliente||'').trim().toUpperCase() === _CLIENTE_TALLER_MT;
+  var ubOk = String(eq.ubicacion||'').trim().toUpperCase() === _UBIC_TALLER_MT;
+  if(cliOk && ubOk) return;
+  if(!cliOk) eq.cliente = _CLIENTE_TALLER_MT;
+  if(!ubOk) eq.ubicacion = _UBIC_TALLER_MT;
   saveDB();
   try{
     if(!window._fbDB || !window._fbReady) return;
@@ -6094,7 +6101,11 @@ function _clienteTallerFicha(equipoId){
       if(Array.isArray(v)){ idx = v.findIndex(function(x){ return x && x.id===equipoId; }); }
       else { var ks=Object.keys(v); for(var i=0;i<ks.length;i++){ if(v[ks[i]] && v[ks[i]].id===equipoId){ idx=ks[i]; break; } } }
       if(idx===-1 || idx===undefined) return;
-      _nxSetSeguro(_NXR+'/equipos', idx, equipoId, 'cliente', _CLIENTE_TALLER_MT);
+      _nxTx(_NXR+'/equipos', idx, equipoId, function(cur){
+        if(!cliOk) _nxPoner(cur, 'cliente', _CLIENTE_TALLER_MT);
+        if(!ubOk) _nxPoner(cur, 'ubicacion', _UBIC_TALLER_MT);
+        return cur;
+      });
     }).catch(function(){});
   }catch(e){}
 }
