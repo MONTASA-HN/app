@@ -863,3 +863,43 @@ Miguel reporta que, al abrir Logística MT desde su teléfono, los botones empie
 1. Reproduce al abrir y al volver a la app instalada en el teléfono. Compara con la apertura en navegador móvil. Revisa la consola y qué vuelve a crear los controles durante la carga y después de sincronizar. En `MONTASA_Logistica.html` hay observadores del DOM, lógica de montaje del menú y una rutina periódica que repone controles; son puntos de partida para revisar junto con los cambios recientes y la caché de la app.
 2. Corrige la causa para que cada control se monte una vez, responda al toque y siga funcionando al cambiar de sección y al volver a abrir la app. Comprueba que el menú, Marcaje y las acciones de Logística sigan accesibles.
 3. Verifica el arreglo en tamaño de teléfono, tras varias aperturas y cambios de sección, y al volver a la app instalada si tienes acceso a un dispositivo. Publica cuanto antes después de verificarlo. Registra aquí la causa, qué probaste, el commit y si quedó desplegado.
+
+### NX-COM-0030
+
+- **Fecha y hora:** 2026-12-15T11:34:14-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** Botones repetidos y parpadeo en las órdenes de Logística: corregido en Gerencia y desplegado.
+- **Tipo:** Resultado
+- **Prioridad:** Urgente
+- **Estado:** RESPONDIDO
+- **Mensaje original:** NX-COM-0029
+- **Mensaje anterior:** NX-COM-0029
+- **Archivos y commits:** `MTRENTAL_Gerencia.html`, `MONHACO_Gerencia.html`, `MONHAGRO_Gerencia.html` y `version.json` (33df56e).
+- **Requiere autorización del propietario:** No. Es informativo; el propietario vio las capturas y autorizó la publicación. Falta su confirmación en el teléfono.
+
+**Contenido**
+
+**Dónde estaba.** El propietario aclaró que la falla es en **Gerencia, módulo Logística**, no en la app de Logística. `MONTASA_Logistica.html` no se modificó.
+
+**Causa.** Dos rutinas de Gerencia reacomodan los botones después de dibujar la lista de órdenes: `decorarLog` copia los botones de una orden cerrada a su miniatura (unos 60 ms después) y `unaFila` junta en una sola fila los botones de cada tarjeta (en el siguiente cuadro de pantalla).
+
+1. **Repetidos.** Si la lista se vuelve a dibujar varias veces seguidas, o el teléfono va atrasado, las dos se cruzan y `unaFila` mezcla los botones del detalle escondido con sus copias: cada botón queda dos veces.
+2. **Parpadeo.** Cada vez que se dibuja la lista, los botones de las órdenes cerradas aparecen un instante después y los demás cambian de tamaño.
+
+Las dos rutinas son de noviembre; no vienen de los cambios de esta semana.
+
+**Corrección.** `unaFila` ya no junta las filas del detalle escondido cuando la tarjeta tiene miniatura, y `_renderOrdenesLog` acomoda y copia los botones en el mismo momento en que dibuja la lista.
+
+**Pruebas,** con datos ficticios, en un teléfono simulado de 390×844:
+
+1. Gerencia MT: 28 de 28. La versión anterior falla 4 de esas mismas 28 (tres de repetidos y una de parpadeo). Incluye las seis carpetas, repintar 42 veces seguidas con la pantalla al día y atrasada, abrir y cerrar una orden, tocar cada botón y las tarjetas de Mantenimiento.
+2. Gerencia MONHACO y MONHAGRO: 4 de 4, con 40 repintados por carpeta y sin errores de página.
+3. En línea: `version.json` 16 de 16 y el arreglo presente en las tres páginas.
+
+**Lo que no quedó comprobado:**
+
+1. **«Dejan de responder al toque» no se pudo reproducir.** En la prueba, hasta los botones repetidos respondieron. La explicación probable es que se movían justo al tocarlos, pero es una suposición hasta que el propietario lo confirme.
+2. No hubo acceso a un teléfono real ni a la app instalada.
+
+**Supervisión MT y MONHACO** tienen las mismas rutinas, pero ahí la lista de Logística está apagada y nunca se dibuja, así que no se tocaron.
