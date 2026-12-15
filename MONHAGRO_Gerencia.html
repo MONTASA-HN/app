@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ab71a93802a6';
+  var APP_VERSION='dad6fcbe81fa';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -16974,14 +16974,19 @@ function _spPadreBanner(){
   }
   var ORDEN = { azul: 1, vale: 2, editar: 3, verde: 4, morado: 5, gris: 6, rojo: 9 };
   function esFila(e){ return e && e.children.length && Array.prototype.every.call(e.children, function(c){ return c.tagName === 'BUTTON' && c.getAttribute('data-nxp'); }); }
+  // (2026-12-15, NX-COM-0029) Los botones del detalle ESCONDIDO de una orden cerrada no se juntan con los de su miniatura (son los
+  // mismos, copiados): juntarlos dejaba cada botón dos veces. Cada fila se ordena por su lado.
+  function escondida(p, t){ for(var e = p; e && e !== t; e = e.parentElement) if(e.style && e.style.display === 'none') return true; return false; }
   function unaFila(t){
     var filas = []; Array.prototype.forEach.call(t.querySelectorAll('button[data-nxp]'), function(b){ var p = b.parentElement; if(esFila(p) && filas.indexOf(p) < 0 && p.closest('.card') === t) filas.push(p); });
+    if(t.querySelector('.nx-acc-mini')) filas = filas.filter(function(p){ if(!escondida(p, t)) return true; ordenar(p); return false; });
     if(filas.length < 2) { if(filas[0]) ordenar(filas[0]); return; }
     var dest = filas[filas.length - 1];
     filas.slice(0, -1).forEach(function(f){ Array.prototype.slice.call(f.children).forEach(function(b){ dest.appendChild(b); }); if(!f.children.length) f.remove(); });
     ordenar(dest);
   }
   function ordenar(f){ Array.prototype.slice.call(f.children).sort(function(x, y){ return (ORDEN[x.getAttribute('data-nxp')] || 5) - (ORDEN[y.getAttribute('data-nxp')] || 5); }).forEach(function(b){ f.appendChild(b); }); f.style.display = 'flex'; f.style.flexDirection = 'row'; f.style.flexWrap = 'wrap'; f.style.gap = '6px'; f.style.alignItems = 'center'; }
+  window._nxBotonesYa = revisar;   // (2026-12-15) para acomodarlos en el mismo momento en que se dibuja una lista
   var pend = false;
   function programar(){ if(pend) return; pend = true; (window.requestAnimationFrame || setTimeout)(function(){ pend = false; try{ revisar(document); }catch(e){} }); }
   function iniciar(){
@@ -18418,6 +18423,10 @@ window._nxExcelConLogo = function(wbX, archivo){
       if(!det) return; var f = fila(det.innerHTML); if(f) card.insertAdjacentHTML('beforeend', f);
     });
   }
+  // (2026-12-15, NX-COM-0029) La lista de Logística se dibuja con sus botones ya acomodados y copiados, ANTES de mostrarse: antes se veían
+  // grandes, luego pequeños y luego copiados (parpadeo) cada vez que llegaba un dato, y si las dos rutinas se cruzaban salían repetidos.
+  (function(){ var o = window._renderOrdenesLog; if(typeof o !== 'function') return;
+    window._renderOrdenesLog = function(el){ var r = o.apply(this, arguments); try{ if(window._nxBotonesYa) window._nxBotonesYa(el); decorarLog(); }catch(e){} return r; }; })();
   var pend = false;
   try{ new MutationObserver(function(){ if(pend) return; pend = true; setTimeout(function(){ pend = false; try{ decorarLog(); }catch(e){} }, 60); })
     .observe(document.body, { childList: true, subtree: true }); }catch(e){}
