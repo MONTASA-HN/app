@@ -354,7 +354,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='3f3d443bc9e5';
+  var APP_VERSION='a7dadc757fde';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -4969,8 +4969,12 @@ function _ubicDeptoCiudad(depto, ciudad){
 function _ubicActualizarEquipo(equipoId, depto, ciudad){
   const ubic = _ubicDeptoCiudad(depto, ciudad);
   if(!ubic || !equipoId || equipoId==='__cliente__') return;
+  // (2026-12-14, Miguel «que quede siempre SAN PEDRO SULA»): si el cliente de la ficha es TALLER LAS PALMAS, la ubicación queda
+  // SAN PEDRO SULA aunque la orden traiga otro departamento/ciudad. En la base se decide con el cliente que tenga la ficha allá.
+  const _lp = function(f){ return !!f && String(f.cliente||'').trim().toUpperCase() === 'TALLER LAS PALMAS'; };
+  const _ub = function(f){ return _lp(f) ? 'SAN PEDRO SULA' : ubic; };
   const eq = (DB.equipos||[]).find(function(e){ return e && e.id===equipoId; });
-  if(eq) eq.ubicacion = ubic;
+  if(eq) eq.ubicacion = _ub(eq);
   try{
     if(!window._fbDB) return;
     window._fbDB.ref('montasa/equipos').once('value').then(function(s){
@@ -4979,7 +4983,7 @@ function _ubicActualizarEquipo(equipoId, depto, ciudad){
       if(Array.isArray(v)){ idx = v.findIndex(function(x){ return x && x.id===equipoId; }); }
       else { const ks=Object.keys(v); for(var i=0;i<ks.length;i++){ if(v[ks[i]] && v[ks[i]].id===equipoId){ idx=ks[i]; break; } } }
       if(idx===-1 || idx===undefined) return;
-      _nxSetSeguro('montasa/equipos', idx, equipoId, 'ubicacion', ubic);   // (2026-10-19) confirma el id
+      _nxTx('montasa/equipos', idx, equipoId, function(cur){ return _nxPoner(cur, 'ubicacion', _ub(cur)); });   // (2026-12-14) con el cliente de la base · (2026-10-19) confirma el id
     }).catch(function(){});
   }catch(e){}
 }
