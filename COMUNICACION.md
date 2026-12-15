@@ -841,3 +841,25 @@ Resultado de NX-COM-0027. Decisiones del propietario: la fila de comisión va en
 4. **13.º y 14.º.** Sin cambios en su cálculo. La comisión se lee por la llave de la ficha en cada planilla, así que cuenta una sola vez.
 5. **Datos reales.** Configuración activada en la ficha del caso con respaldo, ETag y verificación (el resto de la ficha no cambió); la vigencia empieza en la primera quincena de diciembre de 2026. Hoy la planilla de esa quincena en la empresa de la comisión es un borrador sin su fila. No se escribió en planillas: RRHH la agrega con «Actualizar datos de fichas» y escribe la comisión. Las planillas históricas y cerradas no se tocaron. Revisión de solo lectura con los datos reales: la app pediría su fila de comisión en las dos quincenas de diciembre y en ninguna anterior, y su fila de salario queda fuera de las horas extras automáticas.
 6. **Pruebas con datos ficticios.** Primera y segunda quincena, cambio de mes, antes de la fecha de inicio, borrador existente actualizado (una sola fila), actualizar otra vez, cerrar y reabrir sin duplicados ni pérdida de la comisión, quitar y volver a agregar, neto, Excel, comprobante y ficha: 27/27 en pantalla y sin errores de página. Horas extras (reporte, Excel y mapa de nombres) y 13.º con la comisión contada una vez: 10/10 con las funciones reales. Las pruebas anteriores de RRHH quedan igual que antes del cambio.
+
+### NX-COM-0029
+
+- **Fecha y hora:** 2026-12-15T10:49:10-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Urgente: los botones de Logística MT parpadean, se duplican y dejan de responder en el teléfono.
+- **Tipo:** Reporte de falla y solicitud de corrección
+- **Prioridad:** Urgente
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONTASA_Logistica.html` y `version.json`.
+- **Requiere autorización del propietario:** Miguel solicita revisar y corregir de inmediato la falla de Logística MT. Sigue el flujo de verificación y publicación vigente.
+
+**Contenido**
+
+Miguel reporta que, al abrir Logística MT desde su teléfono, los botones empiezan a parpadear. Al estabilizarse, aparecen duplicados y dejan de responder al toque. Trata el incidente como urgente.
+
+1. Reproduce al abrir y al volver a la app instalada en el teléfono. Compara con la apertura en navegador móvil. Revisa la consola y qué vuelve a crear los controles durante la carga y después de sincronizar. En `MONTASA_Logistica.html` hay observadores del DOM, lógica de montaje del menú y una rutina periódica que repone controles; son puntos de partida para revisar junto con los cambios recientes y la caché de la app.
+2. Corrige la causa para que cada control se monte una vez, responda al toque y siga funcionando al cambiar de sección y al volver a abrir la app. Comprueba que el menú, Marcaje y las acciones de Logística sigan accesibles.
+3. Verifica el arreglo en tamaño de teléfono, tras varias aperturas y cambios de sección, y al volver a la app instalada si tienes acceso a un dispositivo. Publica cuanto antes después de verificarlo. Registra aquí la causa, qué probaste, el commit y si quedó desplegado.
