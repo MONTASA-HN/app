@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='08bfcf187cc6';
+  var APP_VERSION='4dc765245569';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1013,6 +1013,30 @@ var _Sync = (function(){
     });
   }
 
+  // ── ELIMINADAS A PROPÓSITO EN ESTE TELÉFONO (2026-12-16) ── Al eliminar, la marca en _borradas despertaba un guardado con la orden todavía en
+  // la lista; el de verdad quedaba «para después» y antes de hacerlo la app recargaba la lista de la base con la orden: salía «Orden eliminada»
+  // y la orden volvía. Ahora se recuerdan por id (también al cerrar la app) hasta que la base confirma. ok = la base ya tiene su lápida: si
+  // después falta, la restauraron y no se toca. Sin confirmar, se intenta durante 24 h.
+  var porBorrar = {}, borrando = {};
+  function _clavePB(){ return '_sync_porborrar_' + raiz + '_' + _APPK; }
+  function _guardarPB(){ try{ localStorage.setItem(_clavePB(), JSON.stringify(porBorrar)); }catch(e){} }
+  function eliminar(id){ if(!id) return; porBorrar[id] = { t: Date.now(), ok: 0 }; _guardarPB(); }
+  function noEliminar(id){ if(porBorrar[id]){ delete porBorrar[id]; _guardarPB(); } }
+  function _porBorrar(id){ var p = id && porBorrar[id]; if(!p) return false; if(p.ok ? (lapidasListas && !lapidas[id]) : Date.now() - p.t > VIEJA){ noEliminar(id); return false; } return true; }
+  function eliminando(id){ return _porBorrar(id) && activas.some(function(c){ return (claves[c] && claves[c][id] !== undefined) || borrando[c + '/' + id]; }); }
+  function _hechasPB(){ if(activas.some(function(c){ return !listo[c]; })) return; Object.keys(porBorrar).forEach(function(id){ if(!eliminando(id) && Date.now() - ((porBorrar[id] || {}).t || 0) > 5000) noEliminar(id); }); }
+  function _sinEliminadas(obj){ if(!obj || typeof obj !== 'object' || !Object.keys(porBorrar).length) return;   // que no vuelvan a la pantalla con la copia de la base
+    activas.forEach(function(c){ var l = obj[c]; if(!l || typeof l !== 'object' || c === 'equipos' || c === 'vendidos') return;
+      if(Array.isArray(l)) obj[c] = l.filter(function(x){ return !(x && _porBorrar(x.id)); }); else Object.keys(l).forEach(function(k){ if(l[k] && _porBorrar(l[k].id)) delete l[k]; }); }); }
+  function _eliminarYa(col, ids){
+    ids = ids.filter(function(id){ var t = borrando[col + '/' + id]; return !(t && Date.now() - t < COLGADA); }); if(!ids.length) return Promise.resolve();
+    ids.forEach(function(id){ borrando[col + '/' + id] = Date.now(); });
+    return _borrar(col, ids).then(function(){ ids.forEach(function(id){ delete borrando[col + '/' + id]; if(porBorrar[id]) porBorrar[id].ok = 1; }); _guardarPB(); }, function(e){
+      ids.forEach(function(id){ delete borrando[col + '/' + id]; }); _avisar('eliminar ' + col + ': ' + (e && e.message));
+      if(/permission/i.test(String((e && (e.code || '')) + ' ' + (e && e.message)))){ ids.forEach(noEliminar); try{ if(typeof toast === 'function') toast('⚠️ La base no permitió eliminar la orden: sigue en el sistema.', true); }catch(_e){} }
+    });
+  }
+
   // ── Guardar: subir lo que cambió aquí ───────────────────────────────────────
   var frenoAvisado = {};
   var lapidasListas = false, quitando = {};   // (2026-10-24) hasta recibir _borradas no se agrega nada nuevo
@@ -1059,6 +1083,7 @@ var _Sync = (function(){
     if(!window._fbReady) return [];
     if((col === 'equipos' || col === 'vendidos') && window._equiposFBok === false) return [];
     var prom = [], vistos = {}, v = visto[col] || (visto[col] = {}), quitarLoc = [], lgViejos = 0, cerradasViejas = [];
+    if(col !== 'equipos' && col !== 'vendidos') Object.keys(porBorrar).forEach(function(id){ if(!_porBorrar(id)) return; v[id] = 1; for(var i = loc.length - 1; i >= 0; i--){ if(loc[i] && loc[i].id === id) loc.splice(i, 1); } });   // (2026-12-16)
     loc.forEach(function(o){
       if(o && o.id) v[o.id] = 1;
       if(!o || !o.id || (enVuelo[col + '/' + o.id] && Date.now() - enVuelo[col + '/' + o.id] < COLGADA)) { if(o && o.id) vistos[o.id] = 1;   // (2026-10-30) colgada > 30 s: reintentar
@@ -1113,6 +1138,8 @@ var _Sync = (function(){
     quitarLoc.forEach(function(id){ if(quitando[col + '/' + id]) return; quitando[col + '/' + id] = 1;   // se confirma con la base (una recién restaurada ya no tiene lápida)
       db.ref(raiz + '/_borradas/' + id).once('value').then(function(s){ if(s && s.val() && claves[col][id] === undefined) _quitarLocal(col, id); }, function(){}).then(function(){ delete quitando[col + '/' + id]; }); });
     var fuera = Object.keys(b).filter(function(id){ return !vistos[id] && v[id] && claves[col][id] !== undefined; });
+    var aposta = fuera.filter(_porBorrar); fuera = fuera.filter(function(id){ return aposta.indexOf(id) < 0; });   // (2026-12-16) cada una se eliminó con PIN: no pasan por el freno
+    if(aposta.length) prom.push(_eliminarYa(col, aposta));
     if(fuera.length && fuera.length <= MAX_BORRADOS) prom.push(_borrar(col, fuera).catch(function(){}));
     else if(fuera.length){ _avisar(col + ': ' + fuera.length + ' registros faltan en este teléfono; NO se borran (freno)');
       if(!frenoAvisado[col]){ frenoAvisado[col] = 1; try{ if(typeof toast === 'function') toast('⚠️ No se borraron ' + fuera.length + ' registros a la vez (protección). Bórralos de uno en uno.', true); }catch(e){} } }
@@ -1136,7 +1163,7 @@ var _Sync = (function(){
     // (2026-10-30) Una subida colgada (se fue la señal a mitad) ya no deja trabado el guardado de toda la sesión: a los 30 s se sigue
     var tope = new Promise(function(listo){ setTimeout(listo, COLGADA); });
     return Promise.race([Promise.all(prom), tope]).then(function(){
-      corriendo = false;
+      corriendo = false; try{ _hechasPB(); }catch(_eP){}
       if(pendiente){ pendiente = false; return guardar(); }
     });
   }
@@ -1171,6 +1198,7 @@ var _Sync = (function(){
     if(n){ _avisar(n + ' cambio(s) de este teléfono aún sin subir se conservaron al llegar la base'); setTimeout(function(){ try{ guardar(); }catch(e){} }, 5000); }
   }
   function mezclar(obj){
+    try{ _sinEliminadas(obj); }catch(_e){}   // (2026-12-16)
     try{ _nxSinHuecos(obj); }catch(_e){}   // (2026-10-31) quitar huecos (null) de las listas antes de que la app las use
     try{ _reponerPendientes(obj); }catch(_e){ _avisar('reponer: ' + (_e && _e.message)); }   // (2026-11-03) no perder lo hecho sin señal
     // (2026-10-14) DESACTIVADO DE URGENCIA: con una copia vieja en el teléfono subía datos viejos encima de los buenos
@@ -1206,6 +1234,7 @@ var _Sync = (function(){
     if(Array.isArray(soloCols) && soloCols.length) activas = COLS.filter(function(c){ return soloCols.indexOf(c) >= 0; });
     try{ base = JSON.parse(localStorage.getItem(_clave()) || localStorage.getItem('_sync_base_' + raiz) || '{}') || {}; }catch(e){ base = {}; }
     if(Array.isArray(soloCols) && soloCols.length) Object.keys(base).forEach(function(c){ if(activas.indexOf(c) < 0) delete base[c]; });   // (2026-10-30) foto más liviana
+    try{ porBorrar = JSON.parse(localStorage.getItem(_clavePB()) || '{}') || {}; }catch(e){ porBorrar = {}; }   // (2026-12-16)
     try{ sucio = JSON.parse(localStorage.getItem(_claveSucio()) || '{}') || {}; }catch(e){ sucio = {}; }   // (2026-10-28)
     try{ sucioTs = JSON.parse(localStorage.getItem(_claveSucio() + '_ts') || '{}') || {}; }catch(e){ sucioTs = {}; }   // (2026-11-02)
     (function(){ var t = Date.now(), hubo = false; Object.keys(sucio).forEach(function(c){ Object.keys(sucio[c] || {}).forEach(function(id){ Object.keys(sucio[c][id] || {}).forEach(function(k){ var ll = c + '/' + id + '/' + k; if(!sucioTs[ll]){ sucioTs[ll] = t; hubo = true; } }); }); }); if(hubo) _guardarSucio(); })();
@@ -1213,7 +1242,7 @@ var _Sync = (function(){
     // (2026-11-03) Reintento automático: cada minuto, si quedó algo sin subir (p. ej. el primer intento fue antes de terminar de cargar), se sube
     if(typeof setInterval === 'function') setInterval(function(){ try{ if(window._fbReady && !corriendo && hayPendientes()) guardar(); }catch(e){} }, 60000);
     db.ref(raiz + '/_borradas').on('value', function(s){ lapidas = s.val() || {}; window._nxLapidas = lapidas; lapidasListas = true; });
-    if(typeof setInterval === 'function') setInterval(function(){ _marcarVistos(); _limpiarSolicitudes(); }, 2000);   // (2026-10-23)
+    if(typeof setInterval === 'function') setInterval(function(){ _marcarVistos(); _limpiarSolicitudes(); try{ _hechasPB(); }catch(_eP){} }, 2000);   // (2026-10-23)
     activas.forEach(function(col){
       claves[col] = claves[col] || {};
       db.ref(raiz + '/' + col).on('value', function(s){ try{ _recibir(col, s.val()); }catch(e){ _avisar('recibir ' + col + ': ' + e.message); } });
@@ -1236,11 +1265,12 @@ var _Sync = (function(){
   // (2026-10-19) ¿hay algún registro con cambios sin subir en las listas que vigila esta app?
   function hayPendientes(){
     if(Object.keys(enVuelo).length) return true;
+    if(Object.keys(porBorrar).some(eliminando)) return true;   // (2026-12-16) una eliminación sin confirmar: se reintenta cada minuto
     for(var i = 0; i < activas.length; i++){ var l = _lista(activas[i]); if(!l || !listo[activas[i]]) continue;
       for(var j = 0; j < l.length; j++){ if(l[j] && l[j].id && pendienteReg(activas[i], l[j].id)) return true; } }
     return false;
   }
-  return { iniciar: iniciar, guardar: guardar, mezclar: mezclar, pendienteReg: pendienteReg, hayPendientes: hayPendientes, _estado: function(){ return { base: base, claves: claves, listo: listo, raiz: raiz, corriendo: corriendo, corriendoDesde: corriendoDesde, pendiente: pendiente, enVuelo: Object.keys(enVuelo).length, avisos: _ultAvisos.slice() }; } };
+  return { iniciar: iniciar, guardar: guardar, mezclar: mezclar, eliminar: eliminar, noEliminar: noEliminar, eliminando: eliminando, pendienteReg: pendienteReg, hayPendientes: hayPendientes, _estado: function(){ return { base: base, claves: claves, listo: listo, raiz: raiz, corriendo: corriendo, corriendoDesde: corriendoDesde, pendiente: pendiente, enVuelo: Object.keys(enVuelo).length, avisos: _ultAvisos.slice() }; } };
 })();
 </script>
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -10501,6 +10531,7 @@ function _papeleraRestaurar(id){
     // Quitar la lápida para que la sincronización no la vuelva a borrar
     try{
       if(window._borradasCache) delete window._borradasCache[id];
+      try{ _Sync.noEliminar(id); }catch(e){}   // (2026-12-16) restaurada: ya no está pendiente de eliminar
       if(window._fbDB && window._fbReady) window._fbDB.ref(_RAIZ_APP+'/_borradas/'+id).remove();
     }catch(e){}
     delete DB.papelera[id];
@@ -10568,7 +10599,8 @@ function _marcarOrdenBorrada(id){
     if(window._ordenesRecientes) delete window._ordenesRecientes[id];
     window._borradasCache = window._borradasCache || {};
     window._borradasCache[id] = Date.now();
-    if(window._fbDB){ var u = {}; u['_borradas/'+id] = Date.now(); window._fbDB.ref('monhaco').update(u); }
+    try{ _Sync.eliminar(id); setTimeout(function(){ try{ if(_Sync.eliminando(id)) toast('⏳ La eliminación aún no llega a la base. No cierres la app: se reintenta sola.', true); }catch(e){} }, 40000); }catch(e){}   // (2026-12-16)
+    if(window._fbDB) setTimeout(function(){ try{ var u = {}; u['_borradas/'+id] = Date.now(); window._fbDB.ref('monhaco').update(u).catch(function(){}); }catch(e){} }, 0);   // (2026-12-16) después de copiarla a la papelera y quitarla de la lista
   }catch(e){}
 }
 function eliminarDelHistorial(tipo, id){
@@ -13940,6 +13972,8 @@ function descargarChecklistPDFGer(id){
 
 function _elimRV(id){
   solicitarPINAccion(function(){
+    _papeleraGuardar((DB.revisiones||[]).find(function(x){ return x && x.id===id; }), 'rv');   // (2026-12-16) igual que MT: copia en la papelera y marca de borrado
+    _marcarOrdenBorrada(id);
     DB.revisiones = (DB.revisiones||[]).filter(function(x){ return x.id!==id; });
     try{ _cacheLocal(); }catch(e){}
     if(window._fbDB && window._fbReady){
@@ -13954,6 +13988,8 @@ function _elimRV(id){
 
 function _elimEV(id){
   solicitarPINAccion(function(){
+    _papeleraGuardar((DB.evaluaciones||[]).find(function(x){ return x && x.id===id; }), 'ev');   // (2026-12-16) igual que MT: copia en la papelera y marca de borrado
+    _marcarOrdenBorrada(id);
     DB.evaluaciones = (DB.evaluaciones||[]).filter(function(x){ return x.id!==id; });
     try{ _cacheLocal(); }catch(e){}
     if(window._fbDB && window._fbReady){
