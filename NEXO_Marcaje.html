@@ -39,7 +39,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='7ce457f1e37c';
+  var APP_VERSION='81a5df3d7d81';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -229,6 +229,7 @@ html.emb .pie{ display:none; }
 //   marcaje/solicitudes/<uid>   {nombre, apellido, disp, creado, estado}     el teléfono la crea UNA vez; Gerencia/RRHH la resuelven
 //   marcaje/telefonos/<uid>     {emp, empresa, nombre, activo, ...}          solo Gerencia/RRHH escriben; cada teléfono lee la suya
 //   marcaje/marcas/<id>         {uid, emp, empresa, sede, codigo, tipo, ts, tsTel, gps, lat, lng, prec, disp}
+//      corr? {accion:'eliminar'|'cambiar', tipo?, por, porUid, en}: corrección SOLO de Gerencia (reglas v15); la marca original no se toca
 //      Solo se CREAN: desde un teléfono activo, con su misma ficha, ts = hora del servidor y el código vigente de la sede. Las leen
 //      Gerencia/RRHH; cada teléfono, las suyas (consulta por uid). Se mandan por REST: o quedan en ese momento o no quedan.
 //   marcaje/justificaciones/<id> {uid, emp, empresa, tipo:'marca'|'dia', marca?, dia, falta?, texto, creado}  las escribe el empleado (solo crear)
@@ -353,12 +354,42 @@ html.emb .pie{ display:none; }
   }
 
   // ── marcas de hoy guardadas en ESTE teléfono (por si todavía no llegaron las de la base) ──
-  function hoyLocal(){ var L = []; try{ L = JSON.parse(localStorage.getItem('nxm_hoy_' + S.uid) || '[]'); }catch(e){} var d = isoDia(new Date()); return L.filter(function(x){ return x && x.ts && isoDia(new Date(x.ts)) === d; }); }
+  function hoyLocal(){ var L = []; try{ L = JSON.parse(localStorage.getItem('nxm_hoy_' + S.uid) || '[]'); }catch(e){} var d = isoDia(new Date()); return L.filter(function(x){ return x && x.ts && isoDia(new Date(x.ts)) === d && !(S.misQuit || {})[x.id]; }).map(function(x){ var b = (S.mias || []).filter(function(y){ return y.id === x.id; })[0]; return b ? Object.assign({}, x, { tipo: b.tipo }) : x; }); }
   function guardarHoy(m){ var L = hoyLocal(); L.push(m); try{ localStorage.setItem('nxm_hoy_' + S.uid, JSON.stringify(L.slice(-12))); }catch(e){} }
   function hoy(){
     var d = isoDia(new Date()), L = (S.mias || []).filter(function(m){ return isoDia(new Date(m.ts)) === d; }).map(function(m){ return { id: m.id, tipo: m.tipo, sede: m.sede, ts: m.ts }; });
     hoyLocal().forEach(function(x){ if(!L.some(function(y){ return y.id === x.id; })) L.push(x); });
     return L.sort(function(a, b){ return a.ts - b.ts; });
+  }
+
+  // ══ CORRECCIÓN DE MARCAS, SOLO GERENCIA (2026-12-16, Miguel) ══ Una marca doble se elimina y una cruzada se cambia de entrada a salida (o al
+  // revés). No se borra nada de la base: va aparte en marcas/<id>/corr, con quién y cuándo, y se puede deshacer. Todo lo demás (el cuadro, el
+  // Excel, las horas extras de Gerencia y lo que ve el empleado) usa la marca ya corregida.
+  function conCorr(m){
+    var c = m && m.corr; if(!c) return m;
+    if(c.accion === 'eliminar') m.elim = c;
+    else if(c.accion === 'cambiar' && (c.tipo === 'entrada' || c.tipo === 'salida') && !m.cambio){ m.tipoOrig = m.tipo; m.tipo = c.tipo; m.cambio = c; }
+    return m;
+  }
+  function tipoTxt(t){ return t === 'entrada' ? 'Entrada' : 'Salida'; }
+  function corregirMarca(id, accion){
+    var m = (S.marcas || []).filter(function(x){ return x.id === id; })[0]; if(!m || !S.ger) return;
+    var otra = m.tipo === 'entrada' ? 'salida' : 'entrada', de = tipoTxt(m.tipo).toUpperCase() + ' de las ' + fHora(m.ts) + ' del ' + fFecha(m.ts) + '\n' + nombreDe(m.empresa, m.emp, m.uid);
+    if(!confirm(accion === 'eliminar' ? '¿Eliminar esta marca?\n\n' + de + '\n\nDeja de contar en todo. Si te equivocas, se puede deshacer.'
+      : '¿Cambiar esta marca a ' + otra.toUpperCase() + '?\n\n' + de + '\n\nLa hora no cambia. Si te equivocas, se puede deshacer.')) return;
+    var c = { accion: accion, por: (S.yo || 'Gerencia').slice(0, 80), porUid: S.uid, en: TS }; if(accion === 'cambiar') c.tipo = otra;
+    db.ref('marcaje/marcas/' + id + '/corr').set(c).then(function(){ toast(accion === 'eliminar' ? '✓ Marca eliminada' : '✓ Cambiada a ' + tipoTxt(otra)); m.corr = Object.assign({}, c, { en: Date.now() }); conCorr(m); pintarTabla(); })   // ahí mismo, sin recargar: no se pierde el lugar en la lista
+      .catch(function(){ toast('No se pudo corregir (¿sin señal o sin permiso?)', true); });
+  }
+  function deshacerCorr(id){
+    if(!S.ger || !confirm('¿Deshacer la corrección?\n\nLa marca vuelve a quedar como la hizo el empleado.')) return;
+    var m = (S.marcas || []).filter(function(x){ return x.id === id; })[0]; if(!m) return;
+    db.ref('marcaje/marcas/' + id + '/corr').remove().then(function(){ toast('✓ La marca quedó como estaba'); if(m.tipoOrig) m.tipo = m.tipoOrig; delete m.corr; delete m.elim; delete m.cambio; delete m.tipoOrig; pintarTabla(); }).catch(function(){ toast('No se pudo deshacer (¿sin señal o sin permiso?)', true); });
+  }
+  function botonesCorr(m){
+    if(!S.ger || m.manual) return '';
+    if(m.corr) return '<div style="margin:4px 0 2px"><button class="btn b-cl mini" data-a="corrDes" data-id="' + esc(m.id) + '">↩ Deshacer</button></div>';
+    return '<div style="margin:4px 0 2px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn b-rojo mini" data-a="corrElim" data-id="' + esc(m.id) + '">🗑 Eliminar</button><button class="btn b-az mini" data-a="corrCamb" data-id="' + esc(m.id) + '">🔁 Cambiar a ' + (m.tipo === 'entrada' ? 'Salida' : 'Entrada') + '</button></div>';
   }
 
   // ── arranque ──
@@ -372,6 +403,7 @@ html.emb .pie{ display:none; }
       clearTimeout(lento);
       S.tel = r[0]; S.sol = r[1]; S.acc = r[2]; S.sedes = r[3] || {};
       S.admin = !!(S.acc && S.acc.estado === 'aprobado' && (S.acc.rol === 'gerencia' || S.acc.rol === 'rrhh'));
+      S.ger = S.admin && S.acc.rol === 'gerencia';   // corrige marcas (2026-12-16)
       S.yo = S.acc ? ((S.acc.nombre || '') + ' ' + (S.acc.apellido || '')).trim() : '';
       if(S.admin && !(S.tel && S.tel.activo) && !S.qr) S.tab = 'marcas';
       db.ref('marcaje/telefonos/' + S.uid).on('value', function(s){ var v = s.val(), antes = !!(S.tel && S.tel.activo); S.tel = v; if(v && v.activo && !antes){ toast('✅ Este teléfono ya puede marcar'); cargarMias(); } if(S.tab === 'marcar' || !S.admin) render(); }, function(){});
@@ -396,7 +428,7 @@ html.emb .pie{ display:none; }
     if(!(S.tel && S.tel.activo)) return Promise.resolve();
     var q = function(n){ return db.ref('marcaje/' + n).orderByChild('uid').equalTo(S.uid).limitToLast(80).once('value').then(function(s){ return lista(s.val()); }, function(){ return []; }); };
     return Promise.all([q('marcas'), q('justificaciones'), cargarHorario()]).then(function(r){
-      S.mias = r[0].filter(function(m){ return m && m.ts && vale(m.ts); }); S.misJus = r[1].filter(function(j){ return valeDia(j.dia); });
+      S.misQuit = {}; S.mias = r[0].map(conCorr).filter(function(m){ if(m && m.elim) S.misQuit[m.id] = 1; return m && m.ts && vale(m.ts) && !m.elim; }); S.misJus = r[1].filter(function(j){ return valeDia(j.dia); });
       return Promise.all(S.misJus.map(function(j){ return leer('marcaje/revisiones/' + j.id).then(function(v){ S.misRev[j.id] = v; }); }));
     }).then(function(){ if(S.tab === 'marcar' || !S.admin) render(); });
   }
@@ -894,7 +926,7 @@ html.emb .pie{ display:none; }
     S.cargando = true; S.marcas = null; pintarTabla();
     var q = function(n, c, x, y){ return db.ref('marcaje/' + n).orderByChild(c).startAt(x).endAt(y).once('value').then(function(s){ return lista(s.val()); }); };
     Promise.all([asegurarFichas(), q('marcas', 'ts', t0, t1), q('justificaciones', 'dia', f.desde, f.hasta), leer('marcaje/revisiones'), q('manuales', 'ts', t0, t1)]).then(function(r){
-      S.marcas = r[1].filter(function(m){ return m && m.ts && vale(m.ts); }); S.jus = r[2].filter(function(j){ return valeDia(j.dia); }); S.revs = r[3] || {}; S.manuales = r[4].filter(function(x){ return vale(x.ts); });
+      S.marcas = r[1].filter(function(m){ return m && m.ts && vale(m.ts); }).map(conCorr); S.jus = r[2].filter(function(j){ return valeDia(j.dia); }); S.revs = r[3] || {}; S.manuales = r[4].filter(function(x){ return vale(x.ts); });
       S.cargando = false; pintarTabla();
     }).catch(function(){ S.cargando = false; S.marcas = []; pintarTabla(); toast('No se pudieron leer las marcas (¿sin señal o sin permiso?)', true); });
   }
@@ -905,6 +937,7 @@ html.emb .pie{ display:none; }
     if(u){ var j = (S.jus || []).filter(function(x){ return x.tipo === 'marca' && x.marca === m.id; })[0], rv = j && S.revs[j.id];
       A.push({ n: rv && rv.estado === 'aceptada' ? 'info' : 'av', t: u + (j ? '' : ' · sin justificar') }); m.jus = j; }
     if(m.gps === 'ok' && (m.prec || 0) > 300) A.push({ n: 'info', t: 'Ubicación imprecisa (±' + fDist(m.prec) + ')' });
+    if(m.cambio) A.push({ n: 'info', t: '🔁 La marcó como ' + tipoTxt(m.tipoOrig) + '; ' + (m.cambio.por || 'Gerencia') + ' la cambió a ' + tipoTxt(m.tipo) });
     var dt = (m.tsTel || m.ts) - m.ts; if(Math.abs(dt) > 5 * 60000) A.push({ n: 'av', t: 'La hora del teléfono no coincidía (' + (dt > 0 ? '+' : '−') + Math.round(Math.abs(dt) / 60000) + ' min)' });
     return A;
   }
@@ -913,14 +946,15 @@ html.emb .pie{ display:none; }
       .concat((S.manuales || []).filter(function(x){ return !x.anulada; }).map(function(x){ return Object.assign({ manual: true }, x); }))
       .filter(function(m){ return marcaEmp(m.empresa); }).sort(function(a, b){ return a.ts - b.ts; });
     var G = {}, hoyIso = isoDia(new Date());
-    var grupo = function(empresa, emp, dia, uid){ var k = empresa + '|' + emp + '|' + dia; return G[k] = G[k] || { emp: empresa, id: emp, nombre: nombreDe(empresa, emp, uid), dia: dia, M: [], J: [], k: k }; };
-    L.forEach(function(m){ m.nombre = nombreDe(m.empresa, m.emp, m.uid); m.dia = isoDia(new Date(m.ts)); m.avisos = avisosMarca(m); grupo(m.empresa, m.emp, m.dia, m.uid).M.push(m); });
+    var grupo = function(empresa, emp, dia, uid){ var k = empresa + '|' + emp + '|' + dia; return G[k] = G[k] || { emp: empresa, id: emp, nombre: nombreDe(empresa, emp, uid), dia: dia, M: [], J: [], E: [], k: k }; };
+    L.forEach(function(m){ m.nombre = nombreDe(m.empresa, m.emp, m.uid); m.dia = isoDia(new Date(m.ts)); m.avisos = avisosMarca(m); var g = grupo(m.empresa, m.emp, m.dia, m.uid); (m.elim ? g.E : g.M).push(m); });   // las eliminadas por Gerencia no cuentan
     (S.jus || []).forEach(function(j){ if(marcaEmp(j.empresa)) grupo(j.empresa, j.emp, j.dia, j.uid).J.push(j); });
     return Object.keys(G).map(function(k){
       var g = G[k], ent = g.M.filter(function(x){ return x.tipo === 'entrada'; })[0], sal = g.M.filter(function(x){ return x.tipo === 'salida'; }).slice(-1)[0], av = [];
-      if(!ent) av.push({ n: 'av', t: 'Sin entrada' });
-      if(!sal) av.push(g.dia < hoyIso ? { n: 'av', t: 'Sin salida' } : { n: 'info', t: 'Aún sin salida' });
-      for(var i = 1; i < g.M.length; i++) if(g.M[i].tipo === g.M[i - 1].tipo){ av.push({ n: 'av', t: g.M[i].tipo === 'entrada' ? 'Dos entradas seguidas' : 'Dos salidas seguidas' }); break; }
+      var soloElim = g.E.length && !g.M.length && !g.J.length;   // ese día solo tenía marcas que Gerencia eliminó
+      if(!ent && !soloElim) av.push({ n: 'av', t: 'Sin entrada' });
+      if(!sal && !soloElim) av.push(g.dia < hoyIso ? { n: 'av', t: 'Sin salida' } : { n: 'info', t: 'Aún sin salida' });
+      for(var i = 1; i < g.M.length; i++) if(g.M[i].tipo === g.M[i - 1].tipo){ g.rep = true; av.push({ n: 'av', t: g.M[i].tipo === 'entrada' ? 'Dos entradas seguidas' : 'Dos salidas seguidas' }); break; }
       // horario laboral de su ficha (lunes a viernes / sábado; domingo no labora)
       var hf = ((S.horarios || {})[g.emp] || {})[g.id], tu = turnoDe(hf, g.dia);
       var sinJus = function(m){ return m.manual || g.J.some(function(j){ return j.tipo === 'marca' && j.marca === m.id; }) ? '' : ' · sin justificar'; };
@@ -931,6 +965,9 @@ html.emb .pie{ display:none; }
         if(ent){ var x = Math.floor((ent.ts - te) / 60000); if(x > TOLERANCIA_MIN){ g.tarde = x; av.push({ n: 'av', t: 'Llegó ' + durTxt(x) + ' tarde (entra ' + hTxt(tu.entra) + ')' + sinJus(ent) }); } }
         if(sal){ var y = Math.floor((tsal - sal.ts) / 60000); if(y > 0){ g.antes = y; av.push({ n: 'av', t: 'Salió ' + durTxt(y) + ' antes (sale ' + hTxt(tu.sale) + ')' + sinJus(sal) }); } } }
       g.M.forEach(function(m){ m.avisos.forEach(function(a){ av.push(a); }); });
+      if(g.E.length) av.push({ n: 'info', t: '🗑 ' + g.E.length + (g.E.length === 1 ? ' marca eliminada' : ' marcas eliminadas') + ' por Gerencia' });
+      // para Gerencia: días donde seguro hay algo que corregir (repetidas, falta una, empieza con salida o dos marcas con menos de 15 min entre ellas)
+      g.corregir = g.M.some(function(m){ return !m.manual; }) && (g.rep || !ent || (!sal && g.dia < hoyIso) || g.M[0].tipo === 'salida' || g.M.some(function(m, i){ return i && m.ts - g.M[i - 1].ts < 15 * 60000; }));
       g.ent = ent; g.sal = sal; g.tiempo = ent && sal && sal.ts > ent.ts ? sal.ts - ent.ts : null; g.avisos = av;
       // si todas las justificaciones del día están aceptadas, el día ya no cuenta como «con aviso»
       var acep = g.J.length && g.J.every(function(j){ return (S.revs[j.id] || {}).estado === 'aceptada'; });
@@ -969,14 +1006,16 @@ html.emb .pie{ display:none; }
     h += '<div class="tabla"><table class="t"><thead><tr><th>Fecha</th><th>Empleado</th><th>Entrada</th><th>Salida</th><th>Tiempo</th><th>Avisos</th></tr></thead><tbody>';
     R.forEach(function(g){
       h += '<tr class="dia" data-a="det" data-k="' + esc(g.k) + '"><td>' + fDia(g.dia) + '</td><td><b>' + esc(g.nombre) + '</b><span class="s">' + esc(nomEmp(g.emp)) + (g.turno ? ' · horario ' + hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : '') + '</span></td><td data-l="Entrada">' + celdaMarca(g.ent) + '</td><td data-l="Salida">' + celdaMarca(g.sal) + '</td><td data-l="Tiempo">' + (g.tiempo != null ? hm(g.tiempo) : '—') + '</td>'
-        + '<td data-l="Avisos">' + (g.avisos.length ? g.avisos.map(function(a){ return '<span class="tag ' + a.n + '" style="margin:1px 0;white-space:normal">' + esc(a.t) + '</span>'; }).join(' ') : '<span class="tag ok">Bien</span>') + g.J.map(jusHTML).join('') + '</td></tr>';
-      if(S.abiertos[g.k]) h += '<tr class="det"><td colspan="6">' + (g.M.length ? g.M.map(function(m){
-        return '<div style="padding:4px 0">' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' <b>' + fHora(m.ts) + '</b> · ' + esc(sedeNom(m.sede))
+        + '<td data-l="Avisos">' + (g.avisos.length ? g.avisos.map(function(a){ return '<span class="tag ' + a.n + '" style="margin:1px 0;white-space:normal">' + esc(a.t) + '</span>'; }).join(' ') : '<span class="tag ok">Bien</span>') + g.J.map(jusHTML).join('')
+        + (S.ger && g.corregir && !S.abiertos[g.k] ? '<div style="margin-top:6px"><button class="btn b-cl mini" data-a="det" data-k="' + esc(g.k) + '">✏️ Corregir marcas</button></div>' : '') + '</td></tr>';
+      if(S.abiertos[g.k]) h += '<tr class="det"><td colspan="6">' + (g.M.length + g.E.length ? g.M.concat(g.E).sort(function(a, b){ return a.ts - b.ts; }).map(function(m){
+        if(m.elim) return '<div style="padding:6px 0;border-bottom:1px dashed #d0d5dd"><span style="text-decoration:line-through;color:#667085">' + tipoTxt(m.tipo) + ' ' + fHora(m.ts) + ' · ' + esc(sedeNom(m.sede)) + '</span> <span class="tag mal">🗑 Eliminada</span> <span class="muted">por ' + esc(m.elim.por || 'Gerencia') + ' · ' + fFecha(m.elim.en) + ' ' + fHora(m.elim.en) + '</span>' + botonesCorr(m) + '</div>';
+        return '<div style="padding:6px 0;border-bottom:1px dashed #d0d5dd">' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' <b>' + fHora(m.ts) + '</b>' + (m.cambio ? ' <span class="tag info">🔁 era ' + tipoTxt(m.tipoOrig) + '</span> <span class="muted">la cambió ' + esc(m.cambio.por || 'Gerencia') + '</span>' : '') + ' · ' + esc(sedeNom(m.sede))
           + (m.manual ? ' · ✍️ agregada por ' + esc(m.por || 'RRHH') + ' (confirmó ' + esc(m.confirmadoPor || '—') + ': ' + esc(m.motivo || '') + ') <button class="btn b-rojo mini" data-a="anular" data-id="' + esc(m.id) + '">Anular</button>'
             : (m.gps === 'ok' ? ' · a ' + fDist(m.dist != null ? m.dist : distM(m.lat, m.lng, (S.sedes[m.sede] || {}).lat, (S.sedes[m.sede] || {}).lng)) + ' de la sede (GPS ±' + (m.prec || 0) + ' m) · <a href="https://www.google.com/maps?q=' + m.lat + ',' + m.lng + '" target="_blank" rel="noopener">ver en el mapa</a>' : ' · sin ubicación') + ' · 📱 ' + esc(m.disp || ''))
-          + '</div>'; }).join('') : '<div class="muted">Sin marcas ese día.</div>') + '</td></tr>';
+          + botonesCorr(m) + '</div>'; }).join('') : '<div class="muted">Sin marcas ese día.</div>') + '</td></tr>';
     });
-    el.innerHTML = h + '</tbody></table></div><div class="muted" style="margin-top:8px">Toca una fila para ver cada marca con su ubicación. ⚠️ = RRHH debe revisarla · ✍️ = agregada por RRHH. «Tiempo» va de la primera entrada a la última salida del día. Tolerancia de entrada: ' + TOLERANCIA_MIN + ' min.</div>';
+    el.innerHTML = h + '</tbody></table></div><div class="muted" style="margin-top:8px">Toca una fila para ver cada marca con su ubicación' + (S.ger ? ' y corregirla (eliminar una doble o cambiar entrada/salida)' : '') + '. ⚠️ = RRHH debe revisarla · ✍️ = agregada por RRHH. «Tiempo» va de la primera entrada a la última salida del día. Tolerancia de entrada: ' + TOLERANCIA_MIN + ' min.</div>';
   }
   function revisar(jid, estado){
     var x = { estado: estado, por: S.yo || 'Gerencia/RRHH', porUid: S.uid, en: TS };
@@ -1044,7 +1083,7 @@ html.emb .pie{ display:none; }
           g.turno ? hTxt(g.turno.entra) + ' – ' + hTxt(g.turno.sale) : (g.turno === null ? 'No labora' : 'Sin horario'), g.tarde || '', g.antes || '', g.avisos.map(function(a){ return a.t; }).join(' · '), g.jusTxt || ''] }; }); });
       var h2 = hoja(['Fecha', 'Hora', 'Empleado', 'Empresa', 'Tipo', 'Sede', 'Origen', 'Distancia a la sede (m)', 'Precisión GPS (m)', 'Latitud', 'Longitud', 'Mapa', 'Teléfono', 'Avisos'], function(u){
         var F = []; u.D.forEach(function(g){ g.M.forEach(function(m){ F.push({ rojo: (m === g.ent && g.tarde) || (m === g.sal && g.antes) ? [1] : [], v: [fDia(g.dia), fHora(m.ts), g.nombre, nomEmp(g.emp), m.tipo === 'entrada' ? 'Entrada' : 'Salida', sedeNom(m.sede),
-          m.manual ? 'Agregada por ' + (m.por || 'RRHH') + ' (confirmó ' + (m.confirmadoPor || '') + ': ' + (m.motivo || '') + ')' : 'Teléfono',
+          m.manual ? 'Agregada por ' + (m.por || 'RRHH') + ' (confirmó ' + (m.confirmadoPor || '') + ': ' + (m.motivo || '') + ')' : m.cambio ? 'Teléfono (era ' + tipoTxt(m.tipoOrig) + '; la cambió ' + (m.cambio.por || 'Gerencia') + ')' : 'Teléfono',
           m.gps === 'ok' ? Math.round(m.dist || 0) : '', m.gps === 'ok' ? (m.prec || 0) : '', m.gps === 'ok' ? m.lat : '', m.gps === 'ok' ? m.lng : '',
           m.gps === 'ok' ? 'https://www.google.com/maps?q=' + m.lat + ',' + m.lng : '', m.disp || '', m.avisos.map(function(a){ return a.t; }).join(' · ')] }); }); });
         return F; });
@@ -1079,6 +1118,9 @@ html.emb .pie{ display:none; }
     else if(a === 'excel') excel();
     else if(a === 'manual') agregarManual();
     else if(a === 'anular') anularManual(b.getAttribute('data-id'));
+    else if(a === 'corrElim') corregirMarca(b.getAttribute('data-id'), 'eliminar');
+    else if(a === 'corrCamb') corregirMarca(b.getAttribute('data-id'), 'cambiar');
+    else if(a === 'corrDes') deshacerCorr(b.getAttribute('data-id'));
     else if(a === 'revisar') revisar(b.getAttribute('data-j'), b.getAttribute('data-e'));
     else if(a === 'det'){ var k = b.getAttribute('data-k'); S.abiertos[k] = !S.abiertos[k]; pintarTabla(); }
   });
