@@ -39,7 +39,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='ffca6e5c75e9';
+  var APP_VERSION='7ce457f1e37c';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -433,7 +433,7 @@ html.emb .pie{ display:none; }
         + '<button class="btn b-sal' + (sug === 'salida' ? ' sug' : '') + '" data-a="marcar" data-t="salida">🔴 Marcar SALIDA</button>'
         + '<div class="muted centro" style="margin:10px 0">' + (q ? 'Se marca con el QR que escaneaste.' : 'Al tocar se abre la cámara: apunta al QR pegado en la sede.') + '</div>';
       if(H.length) h += '<div class="card hoy"><div class="tit" style="font-size:15px">Hoy</div>' + H.map(function(x){ return '<div class="m"><span>' + (x.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' · ' + esc(sedeNom(x.sede)) + '</span><b>' + fHora(x.ts) + '</b></div>'; }).join('') + '</div>';
-      return h + vJusEmpleado();
+      return h + vJusEmpleado() + ayudaPermiso();
     }
     if(t && !t.activo) return card('Este teléfono ya no puede marcar', 'Si crees que es un error, habla con RRHH.', '⛔');
     if(S.sol && S.sol.estado === 'rechazada') return card('No se aprobó este teléfono para marcar', 'Habla con RRHH.', '⛔');
@@ -539,39 +539,122 @@ html.emb .pie{ display:none; }
     if(enCurso) return;
     var q = S.qr && S.sedes[S.qr.sede] ? S.qr : null;
     if(q){ S.qr = null; try{ history.replaceState(null, '', location.pathname + location.search); }catch(e){} enviar(tipo, q); return; }
-    escanear(function(txt){
+    var pre = null, soltada = false;
+    function soltar(){ soltada = true; if(pre) pre.parar(); }
+    permisoUbic().then(function(p){ S.permUbic = p ? p.state : ''; if(p && p.state === 'granted' && navigator.geolocation && !soltada) pre = buscarUbic(); });
+    var ovE = escanear(function(txt){
       var x = leerQR(txt);
-      if(!x){ toast('Ese código no es un QR de marcaje de NEXO', true); return; }
-      if(!S.sedes[x.sede]){ toast('Ese QR es de una sede que no existe', true); return; }
-      enviar(tipo, x);
+      if(!x){ soltar(); toast('Ese código no es un QR de marcaje de NEXO', true); return; }
+      if(!S.sedes[x.sede]){ soltar(); toast('Ese QR es de una sede que no existe', true); return; }
+      enviar(tipo, x, pre); soltada = true;
     });
+    ovE.addEventListener('click', function(e){ if(e.target.closest('[data-x]')) soltar(); });
   }
-  // ubicación: la mejor lectura en unos segundos (para de esperar si ya es buena)
-  function ubicacion(){
+  // UBICACIÓN (2026-12-15, Miguel: «sí, prepara el arreglo»). Antes se rendía al PRIMER aviso de error del teléfono, aunque la ubicación llegara
+  // un segundo después, y el plazo corría mientras la persona tocaba «Permitir». Ahora: sigue intentando 25 s contados desde que hay permiso,
+  // prueba también con wifi/antenas, y empieza mientras se escanea el QR (solo si el permiso ya estaba dado).
+  var GPS_ESPERA = 25000, GPS_PERMISO = 60000, GPS_BUENA = 25, GPS_PASABLE = 100, GPS_RED_MAX = 150, GPS_FRESCA = 60000;
+  function permisoUbic(){ try{ return navigator.permissions.query({ name: 'geolocation' }).catch(function(){ return null; }); }catch(e){ return Promise.resolve(null); } }
+  // una búsqueda en marcha: va guardando la mejor lectura y el motivo si no hay
+  function buscarUbic(){
+    var G = navigator.geolocation, b = { ini: Date.now(), mejor: null, det: '', aprox: 0, negado: false, permiso: 0, pregunta: false, fin: false, alCambiar: null }, W = [], T = [], redVa = false;
+    function luego(f, ms){ T.push(setTimeout(function(){ if(!b.fin) f(); }, ms)); }
+    function avisar(){ if(b.alCambiar) b.alCambiar(); }
+    function conPermiso(hace){ if(!b.permiso) b.permiso = Date.now() - (hace || 0); b.pregunta = false; }
+    function lectura(p, red){
+      if(b.fin) return; conPermiso();
+      var r = { gps: 'ok', lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), prec: Math.round(p.coords.accuracy || 0), t: Date.now() };
+      if(red && r.prec > GPS_RED_MAX){ b.det = 'impreciso'; b.aprox = r.prec; }   // por antenas puede salir a cientos de metros: no sirve para decir dónde está
+      else if(!b.mejor || r.prec <= b.mejor.prec || r.t - b.mejor.t > GPS_FRESCA) b.mejor = r;
+      avisar();
+    }
+    function falla(e, ms){
+      if(b.fin) return; var c = e && e.code;
+      if(c === 1){ b.negado = true; avisar(); return; }
+      conPermiso(c === 3 ? ms : 0); if(b.det !== 'impreciso') b.det = c === 3 ? 'tiempo' : 'nodisponible';
+      avisar();
+    }
+    function alta(){
+      var otraVez = false;   // tras un «no disponible» se abre otra búsqueda SIN soltar la primera (por si la señal ya venía)
+      try{ W.push(G.watchPosition(function(p){ lectura(p); }, function(e){ falla(e, 10000); red(); if(e && e.code === 2 && !otraVez){ otraVez = true; luego(function(){ if(!b.mejor && !b.negado) alta(); }, 6000); } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })); }catch(e){ falla({ code: 2 }); }
+    }
+    function red(){
+      if(redVa || b.fin || b.mejor || b.negado) return; redVa = true;
+      function otra(){ redVa = false; luego(red, 3000); }
+      try{ G.getCurrentPosition(function(p){ lectura(p, true); otra(); }, function(e){ falla(e, 6000); otra(); }, { enableHighAccuracy: false, timeout: 6000, maximumAge: GPS_FRESCA }); }catch(e){ redVa = false; }
+    }
+    b.parar = function(){ if(b.fin) return; b.fin = true; T.forEach(clearTimeout); W.forEach(function(w){ try{ G.clearWatch(w); }catch(e){} }); };
+    permisoUbic().then(function(p){ if(!p || b.fin) return;
+      if(p.state === 'granted') conPermiso(); else if(p.state === 'prompt' && !b.permiso) b.pregunta = true;
+      p.onchange = function(){ if(!b.fin && p.state === 'granted'){ conPermiso(); avisar(); } }; avisar(); });
+    alta(); luego(function(){ if(b.permiso) red(); }, 5000); luego(b.parar, 180000);
+    return b;
+  }
+  function ubicacion(pre, aviso){
     return new Promise(function(ok){
       if(!navigator.geolocation) return ok({ gps: 'sin' });
-      var mejor = null, fin = false, w = null;
-      function terminar(r){ if(fin) return; fin = true; try{ if(w != null) navigator.geolocation.clearWatch(w); }catch(e){} clearTimeout(t1); clearTimeout(t2); ok(r); }
-      var t1 = setTimeout(function(){ if(mejor) terminar(mejor); }, 8000), t2 = setTimeout(function(){ terminar(mejor || { gps: 'tiempo' }); }, 20000);
-      try{
-        w = navigator.geolocation.watchPosition(function(p){
-          var r = { gps: 'ok', lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6), prec: Math.round(p.coords.accuracy || 0) };
-          if(!mejor || r.prec < mejor.prec) mejor = r;
-          if(mejor.prec <= 25) terminar(mejor);
-        }, function(e){ if(!mejor) terminar({ gps: e && e.code === 1 ? 'denegado' : 'error' }); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-      }catch(e){ terminar({ gps: 'error' }); }
+      var b = pre && !pre.fin ? pre : buscarUbic(), t0 = Date.now(), reloj = null, listo = false;
+      function terminar(r){ if(listo) return; listo = true; clearInterval(reloj); b.parar(); r.seg = Math.round((Date.now() - t0) / 1000); ok(r); }
+      function mirar(){
+        if(listo) return; var ya = Date.now(), m = b.mejor && ya - b.mejor.t <= GPS_FRESCA ? b.mejor : null;
+        if(m && (m.prec <= GPS_BUENA || (ya - Math.max(b.ini, b.permiso) >= 8000 && m.prec <= GPS_PASABLE))) return terminar(m);
+        if(b.negado) return terminar({ gps: 'denegado', det: 'denegado' });
+        if(b.permiso ? ya - Math.max(t0, b.permiso) >= GPS_ESPERA : ya - t0 >= GPS_PERMISO)
+          return terminar(m || { gps: !b.permiso || b.det === 'tiempo' ? 'tiempo' : 'error', det: !b.permiso ? 'permiso' : b.det || 'tiempo', aprox: b.aprox });
+        if(aviso) aviso(b.pregunta ? 'permiso' : ya - t0 >= 6000 ? 'tarda' : '');
+      }
+      b.alCambiar = mirar; reloj = setInterval(mirar, 300); mirar();
     });
   }
-  function enviar(tipo, q){
+  // no se encontró: se dice por qué y se puede intentar otra vez ANTES de guardar (así no queda una marca doble). Nunca se pierde la marca: si nadie
+  // toca nada, o se sale de la app, se guarda sola sin ubicación (igual que antes).
+  var TXT_GPS = {
+    denegado: ['La ubicación está bloqueada para NEXO en este teléfono.', 'Ponla en «Permitir» en los ajustes del teléfono para la próxima marca. Si ya la cambiaste, toca «Intentar de nuevo».'],
+    permiso: ['El teléfono preguntó por tu ubicación y no se tocó «Permitir».', 'Toca «Intentar de nuevo» y luego «Permitir».'],
+    nodisponible: ['El teléfono todavía no sabe dónde está.', 'Revisa que la ubicación esté encendida y acércate a una puerta o ventana.'],
+    tiempo: ['El GPS tardó demasiado en responder.', 'Acércate a una puerta o ventana y prueba otra vez.'],
+    impreciso: ['El teléfono solo dio una ubicación aproximada.', 'Acércate a una puerta o ventana y prueba otra vez.'] };
+  function preguntarUbic(caja, g, TIPO){
+    return new Promise(function(ok){
+      var x = TXT_GPS[g.det] || TXT_GPS.tiempo, perm = g.det === 'denegado' || g.det === 'permiso', seg = perm ? 60 : 30, reloj = null, listo = false;
+      function fin(otra){ if(listo) return; listo = true; clearInterval(reloj); document.removeEventListener('visibilitychange', salir); ok(otra); }
+      function salir(){ if(document.hidden) fin(false); }
+      caja.innerHTML = '<div class="big">📍</div><div class="tit">No encontramos tu ubicación</div>'
+        + '<div class="tag av" style="margin-top:4px;white-space:normal">⚠️ ' + esc(x[0]) + '</div><div class="muted" style="margin-top:10px">' + esc(x[1]) + '</div>'
+        + '<div style="margin-top:12px"><b>Tu ' + TIPO + ' todavía no se ha guardado.</b></div>'
+        + '<button class="btn b-az" style="margin-top:12px" data-re>🔄 Intentar de nuevo</button><button class="btn b-cl" style="margin-top:8px" data-sinub>Guardar sin ubicación</button>'
+        + '<div class="muted" style="margin-top:10px">Si no tocas nada, se guarda sola en <b id="gps-seg">' + seg + '</b> s. Cuenta la hora en que se guarda.</div>';
+      caja.querySelector('[data-re]').onclick = function(){ fin(true); }; caja.querySelector('[data-sinub]').onclick = function(){ fin(false); };
+      reloj = setInterval(function(){ seg--; var e = caja.querySelector('#gps-seg'); if(e) e.textContent = Math.max(seg, 0); if(seg <= 0) fin(false); }, 1000);
+      document.addEventListener('visibilitychange', salir); salir(); try{ navigator.vibrate && navigator.vibrate([80, 60, 80]); }catch(e){}
+    });
+  }
+  // el permiso lo recuerda (o no) el teléfono, no NEXO: aquí se explica cómo dejarlo fijo
+  function ayudaPermiso(){
+    if(!navigator.geolocation || S.permUbic === 'granted') return '';
+    var ip = /iPhone|iPad/.test(navigator.userAgent || '');
+    return '<details class="card"><summary><b>📍 ¿Te pide permiso de ubicación todos los días?</b></summary><div class="muted" style="margin-top:8px">' + (ip
+      ? 'En el iPhone entra a <b>Ajustes → Apps → Safari → Ubicación</b> y elige <b>Permitir</b> (en los más viejos: Ajustes → Safari → Ubicación). Haz lo mismo en <b>Cámara</b>.<br><br>Si abres NEXO desde el ícono, el iPhone puede seguir preguntando. Toca «Permitir»: aunque te tardes un poco, tu ubicación se lee igual.'
+      : 'Cuando el teléfono pregunte, elige la opción de <b>permitir siempre en este sitio</b>, no la de «solo esta vez».<br><br>Si igual te pregunta, toca «Permitir»: aunque te tardes un poco, tu ubicación se lee igual.') + '</div></details>';
+  }
+  function enviar(tipo, q, pre){
     enCurso = true;
     var sede = S.sedes[q.sede], TIPO = tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
     var ov = modal('<div class="centro" id="mk"><div class="big">📍</div><div class="tit">Leyendo tu ubicación…</div><div class="muted">' + TIPO + ' en ' + esc(sede.nombre) + '</div></div>');
     function paso(ico, tit, txt){ var b = ov.querySelector('#mk'); if(b) b.innerHTML = '<div class="big">' + ico + '</div><div class="tit">' + tit + '</div><div class="muted">' + (txt || '') + '</div>'; }
-    Promise.all([ubicacion(), cargarHorario()]).then(function(r){ var g = r[0];
+    function leerUbic(pre){
+      var dicho = '';
+      paso('📍', 'Leyendo tu ubicación…', TIPO + ' en ' + esc(sede.nombre));
+      return ubicacion(pre, function(q){ if(q === dicho) return; dicho = q;
+        paso('📍', q === 'permiso' ? 'Toca «Permitir»' : 'Leyendo tu ubicación…', q === 'permiso' ? 'El teléfono pregunta si NEXO puede usar tu ubicación.' : TIPO + ' en ' + esc(sede.nombre) + (q === 'tarda' ? '<br>Bajo techo puede tardar unos segundos. No cierres esta pantalla.' : '')); })
+        .then(function(g){ return g.gps === 'ok' || g.gps === 'sin' ? g : preguntarUbic(ov.querySelector('#mk'), g, TIPO).then(function(otra){ return otra ? leerUbic(null) : g; }); });
+    }
+    Promise.all([leerUbic(pre), cargarHorario()]).then(function(r){ var g = r[0];
       paso('⏳', 'Guardando tu marca…', TIPO + ' en ' + esc(sede.nombre));
       var id = db.ref('marcaje/marcas').push().key;
       var m = { uid: S.uid, emp: S.tel.emp, empresa: S.tel.empresa, sede: q.sede, codigo: q.codigo, tipo: tipo, ts: { '.sv': 'timestamp' }, tsTel: Date.now(), gps: g.gps, disp: dispositivo(), v: String(window._nxVersion || '') };
       if(g.gps === 'ok'){ m.lat = g.lat; m.lng = g.lng; m.prec = g.prec; }
+      if(g.det) m.gpsDet = g.det + (g.det === 'impreciso' && g.aprox ? ' ±' + g.aprox : ''); if(g.seg != null) m.gpsSeg = g.seg;   // motivo exacto y segundos que tardó (para diagnóstico)
       return rest('marcaje/marcas/' + id, 'PUT', m).then(function(){ return rest('marcaje/marcas/' + id + '/ts').catch(function(){ return null; }); }).then(function(ts){
         ts = +ts || Date.now();
         var hecha = Object.assign({}, m, { id: id, ts: ts }); delete hecha.codigo;
@@ -648,6 +731,7 @@ html.emb .pie{ display:none; }
       img.onerror = function(){ msg.textContent = 'No se pudo abrir la foto.'; URL.revokeObjectURL(url); };
       img.src = url;
     });
+    return ov;
   }
 
   // ── RRHH / GERENCIA: SEDES Y QR ──
@@ -1005,6 +1089,7 @@ html.emb .pie{ display:none; }
     pintarTabla();
   }
   document.addEventListener('input', filtro); document.addEventListener('change', filtro);
+  permisoUbic().then(function(p){ S.permUbic = p ? p.state : ''; });
   window.addEventListener('hashchange', function(){ var q = leerQR(location.hash); if(q){ S.qr = q; S.tab = 'marcar'; render(); } });
 })();
 </script>
