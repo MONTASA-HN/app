@@ -387,7 +387,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='b824811e4677';
+  var APP_VERSION='80acb1dae83b';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -6651,6 +6651,7 @@ function completarPreventivo(id){
   // Auto-generar vale de alimentación al cerrar
   (function(){
     var _o = p;
+    if(_o && !_o.viaticos && _o.vales && _o.vales.length) _valeMigrarPersonas(_o, true);   // (2026-12-16) al cerrar queda para las personas de la orden
     if(_o && !_o.viaticos && _o.fechaInicio && _o.fechaFin && (!_o.vales || !_o.vales.length)){
       var _v = calcularVales(_o.fechaInicio, _o.fechaFin, _valePersonasDe(_o), _o.domingosTrabajados);
       if(_v.length){
@@ -6871,6 +6872,7 @@ function cerrarCorrectivo(id){
   // Auto-generar vale de alimentación al cerrar
   (function(){
     var _o = c;
+    if(_o && !_o.viaticos && _o.vales && _o.vales.length) _valeMigrarPersonas(_o, true);   // (2026-12-16) al cerrar queda para las personas de la orden
     if(_o && !_o.viaticos && _o.fechaInicio && _o.fechaFin && (!_o.vales || !_o.vales.length)){
       var _v = calcularVales(_o.fechaInicio, _o.fechaFin, _valePersonasDe(_o), _o.domingosTrabajados);
       if(_v.length){
@@ -9444,7 +9446,49 @@ function _valePersonasTodos(o){
   if(o.motorista) n += String(o.motorista).split(',').map(function(s){return s.trim();}).filter(Boolean).length;
   return Math.max(1, n);
 }
-function _valeMigrarPersonas(orden){
+// ══ VALE DE UNA ORDEN CERRADA = FIJO (2026-12-16, Miguel) ══ Con la orden abierta el vale sigue a las personas de la orden, como siempre.
+// Ya cerrada, abrirlo, verlo, imprimirlo o bajarlo NO cambia el monto ni las personas: solo se cambia con «Guardar» (PIN).
+function _valeCerrada(o){ return !!o && (!!o.cerrado || o.completado === true || ['Completado', 'Cerrado', 'Cancelado'].indexOf(o.estado) >= 0); }
+function _valeLista(o){ var v = (o && o.vales) || []; return (Array.isArray(v) ? v : Object.keys(v).map(function(k){ return v[k]; })).filter(Boolean); }
+function _valeFijo(o){ return _valeCerrada(o) && _valeLista(o).length > 0; }
+function _valeSinGuardado(o){ var v = _valeLista(o).find(function(x){ return Array.isArray(x.sin); }); return v ? v.sin : []; }
+// ¿el vale guardado es para otra cantidad de personas que las que trae la orden? → { g: guardadas, n: de la orden }
+function _valeDesajuste(o){
+  if(!_valeFijo(o)) return null;
+  var g = parseInt(_valeLista(o)[0].personas) || 0, sin = _valeSinGuardado(o);
+  var n = Math.max(1, _valeNombresTodos(o).filter(function(x){ return sin.indexOf(x) < 0; }).length);
+  return (g && g !== n) ? { g: g, n: n } : null;
+}
+function _valeSePuedeGuardar(){ return !!document.querySelector('#vale-overlay.open button[onclick^="guardarVale"], #vale-mant-overlay.open button[onclick^="guardarVale"]'); }
+function _valeAvisoFijo(o){
+  var d = _valeDesajuste(o); if(!d) return '';
+  var p = function(n){ return n === 1 ? '1 persona' : n + ' personas'; };
+  return '<div id="vale-aviso-fijo" style="background:#fff3cd;border:1px solid #ffc107;border-left:5px solid #e0a800;border-radius:6px;padding:10px 12px;margin-bottom:12px;font-size:13px;line-height:1.45;color:#664d03">'
+    + '<b>⚠️ Este vale se guardó para ' + p(d.g) + ' y la orden trae ' + d.n + '.</b><br>El monto se queda como está. '
+    + (typeof guardarValeGerencia === 'function' || typeof guardarValeMant === 'function'
+      ? 'Deja marcadas solo a las personas a las que sí les toca y presiona <b>Guardar</b> (PIN). Después ya se puede imprimir.'
+      : 'Para corregirlo antes de imprimir, pídelo a Gerencia.') + '</div>';
+}
+// ¿lo marcado en la ventana es distinto de lo guardado? (comidas, cantidades y personas)
+function _valeVentanaCambio(o, pref){
+  var T = ['desayuno', 'almuerzo', 'cena', 'media_noche'], L = _valeLista(o), hay = false;
+  var dif = T.some(function(t){ var c = document.getElementById(pref + t); if(!c) return false; hay = true;
+    return (c.checked ? _nxCant(c) : 0) !== L.filter(function(v){ return v.tipo === t; }).length; });
+  if(!hay) return false;
+  return dif || _valeSinDe(o).slice().sort().join('|') !== _valeSinGuardado(o).slice().sort().join('|');
+}
+// Imprimir / PDF de una orden cerrada: sale lo GUARDADO. Si no cuadra o hay cambios sin guardar, avisa y no imprime.
+function _valeFrenoImprimir(o, pref){
+  if(!_valeFijo(o)) return false;
+  var d = _valeDesajuste(o), cambio = !d && _valeVentanaCambio(o, pref); if(!d && !cambio) return false;
+  var g = _valeSePuedeGuardar(); window._nxValePDF = false;
+  toast(d ? (g ? '⚠️ Antes de imprimir: Guardar (PIN)' : '⚠️ Este vale lo corrige Gerencia')
+    : (g ? '⚠️ Cambio sin guardar: Guardar (PIN)' : '⚠️ Orden cerrada: lo cambia Gerencia'), true);   // textos cortos: en el teléfono el aviso es de una línea
+  var a = document.getElementById('vale-aviso-fijo'); if(a) try{ a.scrollIntoView({ block: 'center' }); }catch(e){}
+  return true;
+}
+function _valeMigrarPersonas(orden, alCerrar){
+  if(!alCerrar && _valeFijo(orden)) return false;   // (2026-12-16) orden cerrada: el vale queda como se guardó
   // Vales guardados antes del cambio (sin el dato 'personas'): recalcularlos
   // multiplicando por las personas relacionadas en la orden.
   try{
@@ -9649,7 +9693,7 @@ function _mostrarOverlayVale(ordenId){
     + '<button onclick="cerrarValeGerencia()" style="background:rgba(255,255,255,0.2);border:none;color:white;width:32px;height:32px;border-radius:50%;font-size:20px;cursor:pointer">x</button>'
     + '</div>'
     + '<div style="padding:16px">'
-    + aviso
+    + aviso + _valeAvisoFijo(orden)
     + _valePersonasHTML(orden)   // (2026-10-26) reemplaza la nota de personas
     + checksHTML
     + '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:6px;background:#856404;color:white;margin:8px 0 14px">'
@@ -9719,7 +9763,9 @@ function cerrarValeGerencia(){
 }
 
 function imprimirVale(){
-  _ejecutarGuardarVale();
+  const _oF = (DB.logistica||[]).find(o=>o.id===_valeOrdenId);
+  if(_valeFrenoImprimir(_oF, 'vc-')) return;
+  if(_valeFijo(_oF)) cerrarValeGerencia(); else _ejecutarGuardarVale();   // (2026-12-16) cerrada: imprime lo guardado
   const orden = (DB.logistica||[]).find(o=>o.id===_valeOrdenId);
   if(!orden) return;
   _valeMigrarPersonas(orden);
@@ -10335,7 +10381,7 @@ function _mostrarOverlayValeMant(ordenId, tipo){
     + '<button onclick="cerrarValeMant()" style="background:rgba(255,255,255,0.2);border:none;color:white;width:32px;height:32px;border-radius:50%;font-size:20px;cursor:pointer">x</button>'
     + '</div>'
     + '<div style="padding:16px">'
-    + aviso + _valePersonasHTML(orden) + checksHTML
+    + aviso + _valeAvisoFijo(orden) + _valePersonasHTML(orden) + checksHTML
     + '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:6px;background:#856404;color:white;margin:8px 0 14px">'
     + '<span style="font-size:14px;font-weight:700">TOTAL</span>'
     + '<span id="vale-mant-total" style="font-size:18px;font-weight:700">L. '+total.toFixed(2)+'</span></div>'
@@ -10480,7 +10526,9 @@ function _valeComprobanteImprimir(orden, tipoDesc){
   if(typeof toast==='function') toast('Abriendo impresi\u00f3n \u2014 elige "Guardar como PDF" o tu impresora \u2713');
 }
 function imprimirValeMant(){
-  _ejecutarGuardarValeMant();
+  const _oF = _valeMantArr(_valeMantTipo).find(o=>o.id===_valeMantOrdenId);
+  if(_valeFrenoImprimir(_oF, 'vcm-')) return;
+  if(_valeFijo(_oF)) cerrarValeMant(); else _ejecutarGuardarValeMant();   // (2026-12-16) cerrada: imprime lo guardado
   const arr = _valeMantArr(_valeMantTipo);
   const orden = arr.find(o=>o.id===_valeMantOrdenId);
   if(!orden) return;
