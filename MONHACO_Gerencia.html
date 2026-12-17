@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='fd3b7c4d71ec';
+  var APP_VERSION='69cab410b8da';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -22233,7 +22233,7 @@ window._nxExcelConLogo = function(wbX, archivo){
   var NOMBRE = {}; CLIENTES.forEach(function(c){ NOMBRE[idDe(c)] = c; });
   var HOR_DESDE = '2026-10';   // la primera toma. (17/12) comprobado con los respaldos: ningún equipo cambió de cliente desde los cierres de oct. y nov.
   var P = 'portalClientes/', T = { clientes: null, indice: null, indiceEq: null, ss: null, tel: null }, conv = null, apartado = 600000, desfase = 0, enLinea = false;
-  var VER = 1;   // versión de la copia que se publica: una app vieja (abierta desde ayer) no pisa lo que publicó una más nueva
+  var VER = 2;   // versión de la copia que se publica: una app vieja (abierta desde ayer) no pisa lo que publicó una más nueva
   function x(t){ return String(t == null ? '' : t).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function norm(t){ return String(t || '').trim().replace(/\s+/g, ' ').toUpperCase(); }
   function lista(v){ return (Array.isArray(v) ? v : Object.keys(v || {}).map(function(k){ return v[k]; })).filter(Boolean); }
@@ -22259,23 +22259,25 @@ window._nxExcelConLogo = function(wbX, archivo){
   function repuestos(o){ return lista(o.repuestosUsados).map(function(r){ return { c: parseFloat(r.cant) || 1, d: String(r.desc || '').replace(/\s+/g, ' ').trim() }; }).filter(function(r){ return r.d; }); }
   function firmaDe(o){ return /^data:image\//.test(o.firma || '') ? o.firma : null; }
   function eqCorto(o){
-    var e = ficha(o.equipoId); if(e) return limpio({ id: e.id, c: e.codigo, ti: e.esEquipoCliente ? 'Equipo propio' : capital(e.tipo), m: e.marca, mo: e.modelo, s: e.serie });
-    var c = o.clienteSerie || [o.clienteMarca, o.clienteModelo].filter(Boolean).join(' '); return c ? limpio({ c: c, m: o.clienteMarca, mo: o.clienteModelo, s: o.clienteSerie }) : null;
+    var e = ficha(o.equipoId); if(e) return limpio({ id: e.id, c: e.codigo, ti: e.subtipo || e.tipo, m: e.marca, mo: e.modelo || e.desc, s: e.serie, pro: e.esEquipoCliente ? 1 : '' });
+    var c = o.clienteSerie || [o.clienteMarca, o.clienteModelo].filter(Boolean).join(' '); return c ? limpio({ c: c, m: o.clienteMarca, mo: o.clienteModelo, s: o.clienteSerie, pro: 1 }) : null;
   }
   function limpio(o){ Object.keys(o).forEach(function(k){ if(o[k] == null || o[k] === '') delete o[k]; else if(typeof o[k] !== 'object') o[k] = typeof o[k] === 'number' ? o[k] : String(o[k]); }); return o; }
   function iso(v){ return String(v || '').slice(0, 16); }
+  // Horas de mano de obra: las MISMAS de las apps (jornada, pausas y correcciones de Gerencia). Solo minutos: el texto lo arma la app del cliente
+  function horas(o){ try{ var t = calcTiemposOrden(o); return t && t.hayRep ? limpio({ m: t.minsReparacion || 0, t: t.minsTotal || 0, p: t.minsPausa || '', tr: t.hayTraslado ? (t.minsTraslado || 0) : '', co: t.corregido ? 1 : '' }) : null; }catch(e){ return null; } }
+  var QUEDO = { funcional: 'funcional', operativo: 'funcional', parcial: 'parcial', inhabilitado: 'inhabilitado', falla: 'inhabilitado' };
   // Lo ÚNICO que sale de una orden hacia el cliente
   function copiaOrden(o, t){
     var ped = t === 'corr' ? o.falla : t === 'prev' ? o.servicio : (o.descripcion || o.notas), eq = t === 'cort' ? null : eqCorto(o), fin = o.estado === 'Completado';
-    return limpio({ n: o.correlativo, t: t, est: o.estado || 'Pendiente', f: iso(o.fecha || o.fechaInicio), ff: fin ? iso(o.fechaFin || o.fechaCierre || o.fechaCompletado) : '', txt: ped, ss: o.ss, eq: eq, tec: tecnicos(o) });
+    return limpio({ n: o.correlativo, t: t, est: o.estado || 'Pendiente', f: iso(o.fecha || o.fechaInicio), fi: iso(o.inicioTrabajo || o.fechaInicio), ff: fin ? iso(o.fechaFin || o.fechaCierre || o.fechaCompletado) : '', txt: ped, ss: o.ss, eq: eq, tec: tecnicos(o), pri: o.prioridad, lu: t === 'cort' ? (o.ubicacion === 'campo' ? '' : o.ubicacion) : (o.ubicacion || 'campo') });
   }
   function copiaReporte(o, t, p){
     if(o.estado !== 'Completado') return null; var c = copiaOrden(o, t), R = repuestos(o), tra = t === 'corr' ? o.diagnostico : t === 'prev' ? o.notas : o.trabajoRealizado;
-    return limpio({ n: c.n, t: t, eq: c.eq, cl: NOMBRE[p], tec: c.tec, ped: c.txt, tra: norm(tra) === norm(c.txt) ? '' : tra, rec: t === 'prev' ? o.sugerencias : '', f1: iso(o.fechaInicio || o.inicioTrabajo || o.fecha), f2: c.ff, h: t === 'cort' ? '' : o.horometro,
-      quedo: capital(o.equipoQuedo), rep: R.length ? R : null, sr: !R.length && o.sinRepuestos === true ? 1 : '', fi: firmaDe(o) ? 1 : '', nf: o.nFotos || (o.fotos || []).length || 0, ss: o.ss });
+    return limpio({ n: c.n, t: t, eq: c.eq, cl: NOMBRE[p], tec: c.tec, ped: c.txt, tra: tra, rec: t === 'prev' ? o.sugerencias : '', obs: t === 'corr' ? o.notas : '', f: c.f, f1: iso(t === 'cort' ? (o.fechaInicio || (o.fecha && o.horaIni ? o.fecha + 'T' + o.horaIni : '')) : (o.inicioTrabajo || o.fechaInicio)), f2: iso(t === 'cort' ? (o.fechaFin || (o.fechaFinFecha && o.horaFin ? o.fechaFinFecha + 'T' + o.horaFin : '')) : (o.finTrabajo || o.fechaFin)), h: t === 'cort' ? '' : o.horometro,
+      pri: c.pri, lu: c.lu, sis: t === 'corr' ? o.sistema : '', px: t === 'prev' ? o.proximoMant : '', hs: horas(o), quedo: QUEDO[o.equipoQuedo] || '', rep: R.length ? R : null, sr: !R.length && o.sinRepuestos === true ? 1 : '', fi: firmaDe(o) ? 1 : '', nf: o.nFotos || (o.fotos || []).length || 0, ss: o.ss });
   }
-  var ESTADO_EQ = { 'MAL ESTADO': 'Fuera de servicio', 'EN MANTENIMIENTO': 'En mantenimiento' };
-  function copiaEquipo(e){ return limpio({ c: e.codigo, ti: e.esEquipoCliente ? '' : capital(e.tipo), m: e.marca, mo: e.modelo, s: e.serie, h: e.horometro, est: ESTADO_EQ[norm(e.estado)] || 'Operativo', pro: e.esEquipoCliente ? 1 : '' }); }
+  function copiaEquipo(e){ return limpio({ c: e.codigo, ti: e.subtipo || e.tipo, m: e.marca, mo: e.modelo || e.desc, s: e.serie, cap: e.capacidad, co: e.combustible, h: e.horometro, es: norm(e.estado) || 'DISPONIBLE', pro: e.esEquipoCliente ? 1 : '' }); }
   var ocupado = false, vistos = {};
   function listoDatos(){ return enLinea && window._fbDB && window._fbReady && puede() && T.clientes && T.indice && T.indiceEq && typeof DB !== 'undefined' && (DB.equipos || []).length; }
   function puente(){
@@ -22312,18 +22314,20 @@ window._nxExcelConLogo = function(wbX, archivo){
     if(!Object.keys(up).length){ pintarClientes(); return; }
     ocupado = true; db().update(up).catch(function(e){ console.warn('NEXO Clientes: no se publicó', e && e.code); return new Promise(function(ok){ setTimeout(ok, 60000); }); }).then(function(){ ocupado = false; setTimeout(puente, 400); });
   }
+  function f(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  // Firmas de supervisor y gerente de la toma: van en el mismo reporte que hoy se le comparte al cliente
+  function firmasHor(m, cl){ var r = (((DB.horometros || {})[m] || {})._firmas || {})[_horCliKey(cl)] || {}, o = {}; ['sup', 'ger'].forEach(function(k){ if(/^data:image\//.test(r[k] || '')) o[k] = r[k]; }); return o.sup || o.ger ? o : null; }
   // Toma mensual finalizada: los equipos del reporte quedan fijos la primera vez; después solo cambian lecturas corregidas
   function horometros(up, poner){
     if(typeof _horAnteriorReg !== 'function' || typeof _horCierreCli !== 'function' || typeof _horCliKey !== 'function') return;
     Object.keys(DB.horometros || {}).filter(function(m){ return /^\d{4}-\d{2}$/.test(m) && m >= HOR_DESDE; }).forEach(function(m){ CLIENTES.forEach(function(cl){
       var p = activo(cl), ci = p && _horCierreCli(m, _horCliKey(cl)); if(!ci) return; var lec = DB.horometros[m] || {};
         var id = 'hor_' + m + '_' + p, ini = T.indice[id], ids = ini ? String(ini.eq || '').split(',') : (DB.equipos || []).filter(function(e){ return e && norm(e.cliente) === cl && lec[e.id] && lec[e.id].lectura != null && lec[e.id].lectura !== ''; }).map(function(e){ return e.id; });
-        var eqs = ids.map(function(i){ var e = ficha(i) || { id: i, codigo: (lec[i] || {}).codigo }, l = lec[i]; if(!l) return null; var a = _horAnteriorReg(e, m), b = parseFloat(l.lectura), a0 = a ? parseFloat(a.lectura) : NaN; return limpio({ c: e.codigo || l.codigo, a: isNaN(a0) ? '' : a0, b: b, d: isNaN(a0) || !(b >= a0) ? '' : Math.round((b - a0) * 100) / 100 }); }).filter(Boolean);
-        if(!eqs.length) return; var M = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'], q = m.split('-');
-        var f = function(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }, fin = new Date(ci.ts);
-        var ant = new Date(+q[0], +q[1] - 2, 1), mAnt = f(ant).slice(0, 7), cAnt = _horCierreCli(mAnt, _horCliKey(cl));
-        var r = limpio({ n: M[+q[1] - 1] + ' ' + q[0], t: 'hor', cl: cl, f1: cAnt ? f(new Date(cAnt.ts)) : '', f2: f(fin), eqs: eqs }), h = huella(r);
-        if(ini && (ini.h === h || ini.v > VER)) return; poner(p, 'reportes', id, r); up[P + 'indice/' + id] = { p: p, h: h, v: VER, f: 1, eq: ids.join(',') };
+        var eqs = ids.map(function(i){ var e = ficha(i) || { id: i, codigo: (lec[i] || {}).codigo }, l = lec[i]; if(!l) return null; var a = _horAnteriorReg(e, m), b = parseFloat(l.lectura), a0 = a ? parseFloat(a.lectura) : NaN; return limpio({ i: i, c: e.codigo || l.codigo, cap: e.capacidad, a: isNaN(a0) ? '' : a0, ad: a && a.ts ? f(new Date(a.ts)) : '', b: b }); }).filter(Boolean);
+        if(!eqs.length) return; var fm = firmasHor(m, cl), M = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'], q = m.split('-');
+        var fin = new Date(ci.ts);
+        var r = limpio({ n: M[+q[1] - 1] + ' ' + q[0], t: 'hor', mes: m, cl: cl, f2: f(fin), eqs: eqs, fi: fm ? 1 : '' }), h = huella([r, fm]);
+        if(ini && (ini.h === h || ini.v > VER)) return; poner(p, 'reportes', id, r); poner(p, 'firmas', id, fm); up[P + 'indice/' + id] = { p: p, h: h, v: VER, f: 1, eq: ids.join(',') };
     }); });
   }
 
