@@ -43,6 +43,12 @@ function revisarSobrantes(s, esperados, app) {
   if (l.length !== esperados) throw new Error(app + ': quedan ' + l.length + ' «monhaco» y se revisaron ' + esperados + ' → node dev/crear_monhagro.js --sobrantes');
 }
 
+// (17/12) NEXO Clientes es solo de MONHACO: su bloque no pasa a MONHAGRO
+function sinClientes(s, app) {
+  const i = s.indexOf('<script>\n// ══ NEXO CLIENTES · PARTE DEL PERSONAL'), j = s.indexOf('</script>\n', i); if (i < 0 || j < 0) throw new Error(app + ': no está el bloque de NEXO Clientes');
+  return s.slice(0, i) + s.slice(j + 10);
+}
+
 // ══ GERENCIA ═════════════════════════════════════════════════════════════════════════════════════════════════════
 // Quedan hablando de MONHACO (no se tocan): el directorio de personal compartido MT + MH, la plantilla de MONHACO que lee MT,
 // los operadores de MT que publica MONHACO y la sección Personal (que en MONHAGRO no se usa: está escondida).
@@ -141,6 +147,7 @@ const G_SOBRAN = 180;   // (09/12) -2: comentarios de Administración escondida 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
+  s = sinClientes(s, 'MONHAGRO_Gerencia');
   s = aplicar(s, G_ANTES, 'MONHAGRO_Gerencia');
   s = tapar(s, G_TAPAR);
   s = aplicar(s, G_REGLAS.filter(r => r[2] > 0), 'MONHAGRO_Gerencia');
@@ -260,6 +267,7 @@ const T_SOBRAN = 102;   // (09/12) -1: comentario de las vacaciones apagadas   /
 function crearTecnicos() {
   let s = fs.readFileSync('MONHACO_Tecnicos.html', 'utf8');
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
+  s = sinClientes(s, 'MONHAGRO_Tecnicos');
   s = aplicar(s, T_ANTES, 'MONHAGRO_Tecnicos');
   s = tapar(s, T_TAPAR);
   s = aplicar(s, T_REGLAS, 'MONHAGRO_Tecnicos');
