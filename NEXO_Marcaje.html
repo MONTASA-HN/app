@@ -39,7 +39,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='81a5df3d7d81';
+  var APP_VERSION='3832cd1eda26';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -112,6 +112,7 @@ label.campo{ display:block; font-size:12.5px; font-weight:700; color:var(--gris)
 .tabs button{ flex:0 0 auto; padding:9px 13px; border-radius:999px; border:1.5px solid var(--borde); background:#fff; color:var(--az); font:700 14px 'DM Sans', Arial, sans-serif; cursor:pointer; }
 .tabs button.on{ background:var(--az); border-color:var(--az); color:#fff; }
 .bad{ display:inline-block; min-width:20px; padding:1px 6px; border-radius:999px; background:var(--mal); color:#fff; font-size:12px; margin-left:4px; }
+.exacta{ text-align:left; } .caja .exacta{ margin-top:14px; border-top:1px solid #e4e7ec; padding-top:12px; } .exacta summary{ cursor:pointer; font-size:14px; line-height:1.35; } .exacta ol{ margin:10px 0 0; padding-left:20px; font-size:13.5px; line-height:1.45; color:#475467; } .exacta li{ margin-bottom:8px; } .exacta li b{ color:#1d2433; }
 .tag{ display:inline-block; padding:2px 8px; border-radius:999px; font-size:11.5px; font-weight:700; white-space:nowrap; }
 .tag.ok{ background:var(--okf); color:var(--ok); }
 .tag.av{ background:var(--avf); color:var(--av); }
@@ -328,8 +329,11 @@ html.emb .pie{ display:none; }
     if(!m || m.manual) return null;
     if(m.gps !== 'ok') return m.gps === 'denegado' ? 'Ubicación bloqueada en el teléfono' : 'Sin ubicación';
     var s = S.sedes[m.sede]; if(!s) return null;
-    var d = distM(m.lat, m.lng, s.lat, s.lng); m.dist = d;
-    return d > (s.radio || 150) + Math.min(m.prec || 0, 100) ? 'A ' + fDist(d) + ' de ' + s.nombre : null;
+    var d = distM(m.lat, m.lng, s.lat, s.lng), r = s.radio || 150, p = m.prec || 0; m.dist = d; m.aprox = false;
+    if(d <= r + Math.min(p, 100)) return null;
+    // (2026-12-17) con un error tan grande (±400 m) la persona pudo estar en la sede o no: se dice eso, no «a 298 m»
+    m.aprox = d <= r + p;
+    return m.aprox ? 'Ubicación aproximada (±' + fDist(p) + '), no se puede confirmar' : 'A ' + fDist(d) + ' de ' + s.nombre;
   }
   function estadoJus(rev){ var r = rev || {}; return r.estado === 'aceptada' ? '<span class="tag ok">✅ Aceptada</span>' : r.estado === 'rechazada' ? '<span class="tag mal">❌ No aceptada</span>' : '<span class="tag info">⏳ En revisión</span>'; }
   function faltaTxt(f){ return f === 'entrada' ? 'No marcó la entrada' : f === 'salida' ? 'No marcó la salida' : 'No marcó en todo el día'; }
@@ -465,7 +469,7 @@ html.emb .pie{ display:none; }
         + '<button class="btn b-sal' + (sug === 'salida' ? ' sug' : '') + '" data-a="marcar" data-t="salida">🔴 Marcar SALIDA</button>'
         + '<div class="muted centro" style="margin:10px 0">' + (q ? 'Se marca con el QR que escaneaste.' : 'Al tocar se abre la cámara: apunta al QR pegado en la sede.') + '</div>';
       if(H.length) h += '<div class="card hoy"><div class="tit" style="font-size:15px">Hoy</div>' + H.map(function(x){ return '<div class="m"><span>' + (x.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' · ' + esc(sedeNom(x.sede)) + '</span><b>' + fHora(x.ts) + '</b></div>'; }).join('') + '</div>';
-      return h + vJusEmpleado() + ayudaPermiso();
+      return h + vJusEmpleado() + ayudaAprox() + ayudaPermiso();
     }
     if(t && !t.activo) return card('Este teléfono ya no puede marcar', 'Si crees que es un error, habla con RRHH.', '⛔');
     if(S.sol && S.sol.estado === 'rechazada') return card('No se aprobó este teléfono para marcar', 'Habla con RRHH.', '⛔');
@@ -611,7 +615,7 @@ html.emb .pie{ display:none; }
       try{ W.push(G.watchPosition(function(p){ lectura(p); }, function(e){ falla(e, 10000); red(); if(e && e.code === 2 && !otraVez){ otraVez = true; luego(function(){ if(!b.mejor && !b.negado) alta(); }, 6000); } }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 0 })); }catch(e){ falla({ code: 2 }); }
     }
     function red(){
-      if(redVa || b.fin || b.mejor || b.negado) return; redVa = true;
+      if(redVa || b.fin || (b.mejor && b.mejor.prec <= GPS_PASABLE) || b.negado) return; redVa = true;
       function otra(){ redVa = false; luego(red, 3000); }
       try{ G.getCurrentPosition(function(p){ lectura(p, true); otra(); }, function(e){ falla(e, 6000); otra(); }, { enableHighAccuracy: false, timeout: 6000, maximumAge: GPS_FRESCA }); }catch(e){ redVa = false; }
     }
@@ -646,20 +650,39 @@ html.emb .pie{ display:none; }
     nodisponible: ['El teléfono todavía no sabe dónde está.', 'Revisa que la ubicación esté encendida y acércate a una puerta o ventana.'],
     tiempo: ['El GPS tardó demasiado en responder.', 'Acércate a una puerta o ventana y prueba otra vez.'],
     impreciso: ['El teléfono solo dio una ubicación aproximada.', 'Acércate a una puerta o ventana y prueba otra vez.'] };
-  function preguntarUbic(caja, g, TIPO){
+  function preguntarUbic(caja, g, TIPO, NOM){
     return new Promise(function(ok){
-      var x = TXT_GPS[g.det] || TXT_GPS.tiempo, perm = g.det === 'denegado' || g.det === 'permiso', seg = perm ? 60 : 30, reloj = null, listo = false;
+      var x = TXT_GPS[g.det] || TXT_GPS.tiempo, perm = g.det === 'denegado' || g.det === 'permiso', apr = g.det === 'aprox', seg = perm || apr ? 60 : 30, reloj = null, listo = false;
       function fin(otra){ if(listo) return; listo = true; clearInterval(reloj); document.removeEventListener('visibilitychange', salir); ok(otra); }
       function salir(){ if(document.hidden) fin(false); }
-      caja.innerHTML = '<div class="big">📍</div><div class="tit">No encontramos tu ubicación</div>'
+      if(apr) x = ['El teléfono solo sabe por dónde andas (±' + fDist(g.prec) + '), no el lugar exacto.', 'Así NEXO no puede confirmar que estás en ' + NOM + '. Acércate a una puerta o ventana y prueba otra vez.'];
+      caja.innerHTML = '<div class="big">📍</div><div class="tit">' + (apr ? 'Tu ubicación salió aproximada' : 'No encontramos tu ubicación') + '</div>'
         + '<div class="tag av" style="margin-top:4px;white-space:normal">⚠️ ' + esc(x[0]) + '</div><div class="muted" style="margin-top:10px">' + esc(x[1]) + '</div>'
         + '<div style="margin-top:12px"><b>Tu ' + TIPO + ' todavía no se ha guardado.</b></div>'
-        + '<button class="btn b-az" style="margin-top:12px" data-re>🔄 Intentar de nuevo</button><button class="btn b-cl" style="margin-top:8px" data-sinub>Guardar sin ubicación</button>'
-        + '<div class="muted" style="margin-top:10px">Si no tocas nada, se guarda sola en <b id="gps-seg">' + seg + '</b> s. Cuenta la hora en que se guarda.</div>';
+        + '<button class="btn b-az" style="margin-top:12px" data-re>🔄 Intentar de nuevo</button><button class="btn b-cl" style="margin-top:8px" data-sinub>' + (apr ? 'Guardar así' : 'Guardar sin ubicación') + '</button>'
+        + '<div class="muted" style="margin-top:10px">Si no tocas nada, se guarda sola en <b id="gps-seg">' + seg + '</b> s. Cuenta la hora en que se guarda.</div>' + (apr || g.det === 'impreciso' ? pasosExacta('Para la próxima: cómo activar la ubicación exacta') : '');
       caja.querySelector('[data-re]').onclick = function(){ fin(true); }; caja.querySelector('[data-sinub]').onclick = function(){ fin(false); };
       reloj = setInterval(function(){ seg--; var e = caja.querySelector('#gps-seg'); if(e) e.textContent = Math.max(seg, 0); if(seg <= 0) fin(false); }, 1000);
       document.addEventListener('visibilitychange', salir); salir(); try{ navigator.vibrate && navigator.vibrate([80, 60, 80]); }catch(e){}
     });
+  }
+  // cómo activar la ubicación exacta (los nombres cambian un poco según la marca)
+  function pasosExacta(tit, abierto){
+    var ip = /iPhone|iPad/.test(navigator.userAgent || ''), nav = dispositivo().split(' · ')[1], icono = false; try{ icono = window.top.matchMedia('(display-mode: standalone)').matches; }catch(e){}
+    var L = ip
+      ? ['Entra a <b>Ajustes → Privacidad y seguridad → Localización → ' + (nav === 'Safari' ? 'Sitios web de Safari' : esc(nav)) + '</b> y enciende <b>Ubicación precisa</b> (en algunos dice «exacta»).', 'Deja el <b>wifi encendido</b>, aunque no te conectes.']
+      // (caso real 17/12) wifi apagado + «Búsqueda de Wi-Fi» apagada: el teléfono se ubica solo por la antena y sale ±400 m
+      : ['<b>Enciende el wifi</b>, aunque no te conectes a ninguna red.',
+         'Entra a <b>Configuración → Ubicación → Búsqueda de Wi-Fi y Bluetooth</b> y enciende <b>Búsqueda de Wi-Fi</b>. <i>En teléfonos nuevos está dentro de «Servicios de ubicación».</i>',
+         'En esa misma pantalla de Ubicación entra a <b>Opciones avanzadas</b> (o <b>Servicios de ubicación</b>) <b>→ Precisión de la ubicación</b> y enciende <b>Mejorar la precisión de la ubicación</b>.',
+         (icono ? '' : 'En la página de NEXO toca el <b>ícono a la izquierda de la dirección → Permisos → Ubicación</b>. ') + 'Si el teléfono te da a escoger entre «Precisa» y «Aproximada», elige <b>Precisa</b>.'];
+    return '<details class="exacta"' + (abierto ? ' open' : '') + '><summary><b>📍 ' + tit + '</b></summary><ol>' + L.map(function(p){ return '<li>' + p + '</li>'; }).join('') + '</ol></details>';
+  }
+  // en la pantalla de marcar: solo a quien su última ubicación le salió aproximada, para que lo arregle con calma antes de marcar
+  function ayudaAprox(){
+    var u = (S.mias || []).filter(function(m){ return m && !m.manual; }).sort(function(a, b){ return b.ts - a.ts; })[0];
+    if(!u || !(u.gps === 'ok' ? avisoUbic(u) && u.aprox : /^impreciso/.test(u.gpsDet || ''))) return '';
+    return '<div class="card">' + pasosExacta('Tu última ubicación salió aproximada. Actívala exacta así:', true) + '</div>';
   }
   // el permiso lo recuerda (o no) el teléfono, no NEXO: aquí se explica cómo dejarlo fijo
   function ayudaPermiso(){
@@ -671,15 +694,19 @@ html.emb .pie{ display:none; }
   }
   function enviar(tipo, q, pre){
     enCurso = true;
-    var sede = S.sedes[q.sede], TIPO = tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
+    var sede = S.sedes[q.sede], sedeQ = q.sede, TIPO = tipo === 'entrada' ? 'ENTRADA' : 'SALIDA';
     var ov = modal('<div class="centro" id="mk"><div class="big">📍</div><div class="tit">Leyendo tu ubicación…</div><div class="muted">' + TIPO + ' en ' + esc(sede.nombre) + '</div></div>');
     function paso(ico, tit, txt){ var b = ov.querySelector('#mk'); if(b) b.innerHTML = '<div class="big">' + ico + '</div><div class="tit">' + tit + '</div><div class="muted">' + (txt || '') + '</div>'; }
-    function leerUbic(pre){
+    function leerUbic(pre, antes){
       var dicho = '';
       paso('📍', 'Leyendo tu ubicación…', TIPO + ' en ' + esc(sede.nombre));
       return ubicacion(pre, function(q){ if(q === dicho) return; dicho = q;
         paso('📍', q === 'permiso' ? 'Toca «Permitir»' : 'Leyendo tu ubicación…', q === 'permiso' ? 'El teléfono pregunta si NEXO puede usar tu ubicación.' : TIPO + ' en ' + esc(sede.nombre) + (q === 'tarda' ? '<br>Bajo techo puede tardar unos segundos. No cierres esta pantalla.' : '')); })
-        .then(function(g){ return g.gps === 'ok' || g.gps === 'sin' ? g : preguntarUbic(ov.querySelector('#mk'), g, TIPO).then(function(otra){ return otra ? leerUbic(null) : g; }); });
+        .then(function(g){
+          if(antes && (g.gps !== 'ok' || g.prec > antes.prec)) g = antes;   // el nuevo intento no la mejoró: no se pierde la que ya había
+          if(g.gps === 'sin') return g;
+          if(g.gps === 'ok'){ var x = { gps: 'ok', lat: g.lat, lng: g.lng, prec: g.prec, sede: sedeQ }; if(!avisoUbic(x) || !(x.aprox || g.prec > GPS_RED_MAX)) return g; g.det = 'aprox'; }
+          return preguntarUbic(ov.querySelector('#mk'), g, TIPO, sede.nombre).then(function(otra){ return otra ? leerUbic(null, g.gps === 'ok' ? g : null) : g; }); });
     }
     Promise.all([leerUbic(pre), cargarHorario()]).then(function(r){ var g = r[0];
       paso('⏳', 'Guardando tu marca…', TIPO + ' en ' + esc(sede.nombre));
@@ -700,7 +727,7 @@ html.emb .pie{ display:none; }
           return;
         }
         var aviso = avisoUbic(hecha);
-        var nota = aviso ? '<div class="tag av" style="margin-top:12px;white-space:normal">⚠️ ' + esc(g.gps !== 'ok' ? 'No se pudo leer tu ubicación' + (g.gps === 'denegado' ? ' (está bloqueada en el teléfono)' : '') : 'Tu ubicación salió ' + aviso.replace(/^A /, 'a ')) + '. La marca se guardó, pero RRHH pide el motivo:</div>'
+        var nota = aviso ? '<div class="tag av" style="margin-top:12px;white-space:normal">⚠️ ' + esc(g.gps !== 'ok' ? 'No se pudo leer tu ubicación' + (g.gps === 'denegado' ? ' (está bloqueada en el teléfono)' : '') : hecha.aprox ? 'Tu ubicación salió aproximada (±' + fDist(hecha.prec) + ') y no se pudo confirmar que estabas en la sede' : 'Tu ubicación salió ' + aviso.replace(/^A /, 'a ')) + '. La marca se guardó, pero RRHH pide el motivo:</div>'
           + '<textarea id="j-txt" rows="3" maxlength="500" style="margin-top:10px" placeholder="Ej.: estaba en la sede pero el GPS no agarró señal"></textarea>'
           + '<button class="btn b-az" style="margin-top:10px" data-j>Enviar justificación</button><button class="btn b-cl" style="margin-top:8px" data-x>Después</button>' : '<button class="btn b-az" style="margin-top:16px" data-x>Listo</button>';
         ov.querySelector('.caja').innerHTML = '<div class="centro"><div class="big">✅</div><div class="tit" style="font-size:22px">' + TIPO + ' marcada</div><div style="font-size:34px;font-weight:800;color:var(--az);margin:6px 0">' + fHora(ts) + '</div>'
@@ -936,7 +963,7 @@ html.emb .pie{ display:none; }
     var A = [], u = avisoUbic(m);
     if(u){ var j = (S.jus || []).filter(function(x){ return x.tipo === 'marca' && x.marca === m.id; })[0], rv = j && S.revs[j.id];
       A.push({ n: rv && rv.estado === 'aceptada' ? 'info' : 'av', t: u + (j ? '' : ' · sin justificar') }); m.jus = j; }
-    if(m.gps === 'ok' && (m.prec || 0) > 300) A.push({ n: 'info', t: 'Ubicación imprecisa (±' + fDist(m.prec) + ')' });
+    if(m.gps === 'ok' && (m.prec || 0) > 300 && !m.aprox) A.push({ n: 'info', t: 'Ubicación imprecisa (±' + fDist(m.prec) + ')' });
     if(m.cambio) A.push({ n: 'info', t: '🔁 La marcó como ' + tipoTxt(m.tipoOrig) + '; ' + (m.cambio.por || 'Gerencia') + ' la cambió a ' + tipoTxt(m.tipo) });
     var dt = (m.tsTel || m.ts) - m.ts; if(Math.abs(dt) > 5 * 60000) A.push({ n: 'av', t: 'La hora del teléfono no coincidía (' + (dt > 0 ? '+' : '−') + Math.round(Math.abs(dt) / 60000) + ' min)' });
     return A;
@@ -1012,7 +1039,7 @@ html.emb .pie{ display:none; }
         if(m.elim) return '<div style="padding:6px 0;border-bottom:1px dashed #d0d5dd"><span style="text-decoration:line-through;color:#667085">' + tipoTxt(m.tipo) + ' ' + fHora(m.ts) + ' · ' + esc(sedeNom(m.sede)) + '</span> <span class="tag mal">🗑 Eliminada</span> <span class="muted">por ' + esc(m.elim.por || 'Gerencia') + ' · ' + fFecha(m.elim.en) + ' ' + fHora(m.elim.en) + '</span>' + botonesCorr(m) + '</div>';
         return '<div style="padding:6px 0;border-bottom:1px dashed #d0d5dd">' + (m.tipo === 'entrada' ? '🟢 Entrada' : '🔴 Salida') + ' <b>' + fHora(m.ts) + '</b>' + (m.cambio ? ' <span class="tag info">🔁 era ' + tipoTxt(m.tipoOrig) + '</span> <span class="muted">la cambió ' + esc(m.cambio.por || 'Gerencia') + '</span>' : '') + ' · ' + esc(sedeNom(m.sede))
           + (m.manual ? ' · ✍️ agregada por ' + esc(m.por || 'RRHH') + ' (confirmó ' + esc(m.confirmadoPor || '—') + ': ' + esc(m.motivo || '') + ') <button class="btn b-rojo mini" data-a="anular" data-id="' + esc(m.id) + '">Anular</button>'
-            : (m.gps === 'ok' ? ' · a ' + fDist(m.dist != null ? m.dist : distM(m.lat, m.lng, (S.sedes[m.sede] || {}).lat, (S.sedes[m.sede] || {}).lng)) + ' de la sede (GPS ±' + (m.prec || 0) + ' m) · <a href="https://www.google.com/maps?q=' + m.lat + ',' + m.lng + '" target="_blank" rel="noopener">ver en el mapa</a>' : ' · sin ubicación') + ' · 📱 ' + esc(m.disp || ''))
+            : (m.gps === 'ok' ? (m.aprox ? ' · ubicación aproximada: ' : ' · ') + 'a ' + fDist(m.dist != null ? m.dist : distM(m.lat, m.lng, (S.sedes[m.sede] || {}).lat, (S.sedes[m.sede] || {}).lng)) + ' de la sede (GPS ±' + (m.prec || 0) + ' m) · <a href="https://www.google.com/maps?q=' + m.lat + ',' + m.lng + '" target="_blank" rel="noopener">ver en el mapa</a>' : ' · sin ubicación') + ' · 📱 ' + esc(m.disp || ''))
           + botonesCorr(m) + '</div>'; }).join('') : '<div class="muted">Sin marcas ese día.</div>') + '</td></tr>';
     });
     el.innerHTML = h + '</tbody></table></div><div class="muted" style="margin-top:8px">Toca una fila para ver cada marca con su ubicación' + (S.ger ? ' y corregirla (eliminar una doble o cambiar entrada/salida)' : '') + '. ⚠️ = RRHH debe revisarla · ✍️ = agregada por RRHH. «Tiempo» va de la primera entrada a la última salida del día. Tolerancia de entrada: ' + TOLERANCIA_MIN + ' min.</div>';
