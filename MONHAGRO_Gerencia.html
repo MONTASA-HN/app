@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='891147099c64';
+  var APP_VERSION='b4437b7f2387';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -12378,6 +12378,7 @@ let _viaticosReadOnly = false;
 let _viaticosData = null;
 
 function _getViaticosArray(tipo){
+  if(tipo==='libre') return (typeof window._vlLista==='function') ? window._vlLista() : [];   // (2026-12-18) viáticos sin orden (Administración → 🧳 Viáticos)
   if(tipo==='preventivo') return DB.preventivos||[];
   if(tipo==='correctivo') return DB.correctivos||[];
   if(tipo==='cortinas')   return DB.cortinas||[];
@@ -12390,6 +12391,7 @@ function _getViaticosOrden(){
   return _getViaticosArray(_viaticosTipo).find(o=>o.id===_viaticosOrdenId);
 }
 function _viaticosOrdenCompletada(orden, tipo){
+  if(tipo==='libre') return false;   // (2026-12-18) viático sin orden: no hay orden que completar
   if(tipo==='preventivo') return !!orden.completado;
   if(tipo==='correctivo') return orden.estado==='Completado';
   if(tipo==='cortinas') return !!orden.completado || orden.estado==='Completado';
@@ -12397,6 +12399,7 @@ function _viaticosOrdenCompletada(orden, tipo){
   return !!orden.cerrado || orden.estado==='Completado'; // logistica
 }
 function _renderListaSegunTipo(tipo){
+  if(tipo==='libre'){ if(typeof window._vlRefrescar==='function') window._vlRefrescar(); return; }   // (2026-12-18) viáticos sin orden
   if(tipo==='logistica') renderLogistica();
   else renderHistorial();
 }
@@ -12491,6 +12494,7 @@ function eliminarViaticosConPin(){
       delete orden.viaticosExtra;
     }
     saveDB();
+    if(_viaticosTipo==='libre' && typeof window._vlGuardar==='function') window._vlGuardar(orden);   // (2026-12-18) viático sin orden: eliminar la solicitud elimina el viático
     cerrarViaticos();
     _renderListaSegunTipo(_viaticosTipo);
     toast('Solicitud de viáticos eliminada ✓');
@@ -12554,7 +12558,7 @@ function renderModalViaticos(orden){
     <div style="background:#1f3864;padding:14px 16px;display:flex;justify-content:space-between;align-items:center">
       <div>
         <div style="font-size:16px;font-weight:700;color:white">📋 Viáticos</div>
-        <div style="font-size:12px;color:#a0c0e8">${orden.correlativo||'Nueva OT'}</div>
+        <div style="font-size:12px;color:#a0c0e8">${orden._libre ? (orden.correlativo||'Nuevo') + ' · sin orden de trabajo' : (orden.correlativo||'Nueva OT')}</div>
       </div>
       <div style="display:flex;gap:8px;align-items:center">
         ${orden.viaticos ? `<button onclick="eliminarViaticosConPin()" style="background:rgba(255,255,255,0.2);border:none;color:#ffb3b3;padding:6px 10px;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer">🗑 Eliminar</button>` : ''}
@@ -13141,6 +13145,7 @@ function guardarViaticos(){
   }
   saveDB();
   if(_viaticosTipo==='logistica' && typeof _sincronizarLogisticaConReintento==='function') _sincronizarLogisticaConReintento(orden.id); // persistir viáticos de órdenes de logística
+  if(_viaticosTipo==='libre' && typeof window._vlGuardar==='function') window._vlGuardar(orden);   // (2026-12-18) viático sin orden: se guarda en finanzas/<raíz>/viaticos
   cerrarViaticos();
   _renderListaSegunTipo(_viaticosTipo);
   toast('Solicitud de viáticos guardada ✓');
@@ -13157,6 +13162,7 @@ function guardarLiquidacion(){
   _viaticosData = orden.viaticos;
   saveDB();
   if(_viaticosTipo==='logistica' && typeof _sincronizarLogisticaConReintento==='function') _sincronizarLogisticaConReintento(orden.id); // persistir viáticos de órdenes de logística
+  if(_viaticosTipo==='libre' && typeof window._vlGuardar==='function') window._vlGuardar(orden);   // (2026-12-18) viático sin orden: se guarda en finanzas/<raíz>/viaticos
   toast('Liquidación guardada ✓');
   cerrarViaticos();
   _renderListaSegunTipo(_viaticosTipo);
@@ -13260,6 +13266,7 @@ async function generarPDFViaticos(tipo, imprimir){
   }
 
 if(_viaticosTipo==='logistica' && typeof _sincronizarLogisticaConReintento==='function') _sincronizarLogisticaConReintento(orden.id); // persistir viáticos de órdenes de logística
+if(_viaticosTipo==='libre' && typeof window._vlGuardar==='function' && !(await window._vlGuardar(orden))) return;   // (2026-12-18) viático sin orden: su número VT antes de armar el documento
 
   // Usar los datos recién guardados
   const v = (_viaticosMode==='solicitud') ? (_viatSolActiva(orden) || orden.viaticos || {}) : (orden.viaticos||{});
@@ -13340,7 +13347,7 @@ function _buildSolicitudHTML(v, orden){
     <div style="display:flex;align-items:center;gap:12px"><div style="background:white;border-radius:6px;padding:4px 10px;display:flex;align-items:center"><img src="${_LOGO_MONTASA_B64}" style="height:38px;width:auto;object-fit:contain"></div><div style="font-size:10pt;font-weight:600;color:white">SOLICITUD DE VIÁTICOS</div></div>
     <div class="sub">REGISTRO N°: ${v.registro||''}<br>CÓDIGO: GL-FO-10 | VER: 6<br>FECHA: ${v.fecha_doc||''}</div>
   </div>
-  <div class="ot-bar">N° ORDEN DE TRABAJO: <span>${orden.correlativo||''}</span> &nbsp;|&nbsp; ${_x(orden.descripcion||'')}</div>
+  <div class="ot-bar">${orden._libre?'N° VIÁTICO':'N° ORDEN DE TRABAJO'}: <span>${orden.correlativo||''}</span> &nbsp;|&nbsp; ${orden._libre?'SIN ORDEN DE TRABAJO':_x(orden.descripcion||'')}</div>
   <table><tr>
     <th>NOMBRE DEL CLIENTE</th><th>LUGAR DE DESTINO</th><th>MOTIVO DEL VIAJE</th>
   </tr><tr>
@@ -13444,7 +13451,7 @@ function _buildLiquidacionHTML(v, orden){
   <button class="no-print btn-print" onclick="window.print()">🖨 Imprimir / Guardar como PDF</button>
   <div class="header">
     <div style="display:flex;align-items:center;gap:12px"><div style="background:white;border-radius:6px;padding:4px 10px;display:flex;align-items:center"><img src="${_LOGO_MONTASA_B64}" style="height:38px;width:auto;object-fit:contain"></div><div style="font-size:10pt;font-weight:600;color:white">LIQUIDACIÓN DE VIÁTICOS</div></div>
-    <div style="font-size:8pt;opacity:0.85;text-align:right">N° OT: ${orden.correlativo||''}<br>FECHA: ${v.fecha_doc||''}</div>
+    <div style="font-size:8pt;opacity:0.85;text-align:right">${orden._libre?'N° VIÁTICO':'N° OT'}: ${orden.correlativo||''}${orden._libre?'<br>SIN ORDEN DE TRABAJO':''}<br>FECHA: ${v.fecha_doc||''}</div>
   </div>
   <div class="info-bar">
     <div><strong>Monto solicitado:</strong> L. ${montoSol.toFixed(2)}</div>
@@ -15278,9 +15285,9 @@ function _cliOrdenAlCerrar(o){
     escuchar();
     if(document.getElementById('vac-ov')) return;
     var ov = document.createElement('div'); ov.id = 'vac-ov';
-    ov.innerHTML = '<style>' + CSS + '</style><div class="vh"><span style="font-size:22px">🗂️</span><div><b>Administración</b><small>Personal y caja chica · ' + EMPRESA + '</small></div>'
+    ov.innerHTML = '<style>' + CSS + '</style><div class="vh"><span style="font-size:22px">🗂️</span><div><b>Administración</b><small>Personal, caja chica y viáticos · ' + EMPRESA + '</small></div>'
       + '<button class="vx" aria-label="Cerrar" data-a="cerrar">✕</button></div>'
-      + '<div class="vs"><button data-v="emp">👥 Personal</button><button data-v="caja">💵 Caja chica</button></div>'   // (2026-11-26) Administración: Personal | Caja chica
+      + '<div class="vs"><button data-v="emp">👥 Personal</button><button data-v="caja">💵 Caja chica</button><button data-v="viat">🧳 Viáticos</button></div>'   // (2026-12-18) + Viáticos sin orden   // (2026-11-26) Administración: Personal | Caja chica
       + '<div class="vt"><button data-v="emp">🪪 Empleados</button><button data-v="col">🏖️ Vacaciones</button><button data-v="acc">📄 AP</button></div><div class="vc" id="vac-c"></div>';
     ov.addEventListener('click', clic);
     ov.addEventListener('input', function(e){ if(e.target.id === 'vac-buscar'){ filtroTxt = e.target.value; pintarLista(); } else if(e.target.id === 'emp-buscar'){ filtroEmp = e.target.value; pintarListaEmp(); } });
@@ -15305,8 +15312,10 @@ function _cliOrdenAlCerrar(o){
     ov.querySelectorAll('.vt button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v') === vista); });
     var c = document.getElementById('vac-c');
     // (2026-11-26) Administración: «👥 Personal» (estas pestañas, igual que antes) | «💵 Caja chica» (la pinta el bloque NEXO ADMINISTRACIÓN)
-    ov.classList.toggle('vac-caja', vista === 'caja');
-    ov.querySelectorAll('.vs button').forEach(function(b){ b.classList.toggle('on', (b.getAttribute('data-v') === 'caja') === (vista === 'caja')); });
+    // (2026-12-18) «🧳 Viáticos» (viáticos sin orden; lo pinta el bloque NEXO VIÁTICOS SIN ORDEN) también oculta las pestañas de Personal
+    ov.classList.toggle('vac-caja', vista === 'caja' || vista === 'viat');
+    ov.querySelectorAll('.vs button').forEach(function(b){ var dv = b.getAttribute('data-v'); b.classList.toggle('on', (vista === 'caja' || vista === 'viat') ? dv === vista : dv === 'emp'); });
+    if(vista === 'viat'){ if(typeof window._vlPintar === 'function') window._vlPintar(c); else c.innerHTML = ''; return; }
     if(vista === 'caja'){ if(typeof window._ccPintar === 'function') window._ccPintar(c); else c.innerHTML = ''; return; }
     if(datos._sinPermiso){ c.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:30px">🔒</div><div class="nm" style="margin:6px 0">Este equipo no tiene permiso de Gerencia</div>'
       + '<div class="sub">Personal y Accesos solo se ven en equipos aprobados como <b>Gerencia</b>. Desde un equipo de Gerencia: Administración → 📱 Accesos → este equipo → «Cambiar empleado / rol» → Permiso: Gerencia. Esta pantalla se abre sola cuando quede aprobado.</div></div>'; return; }
@@ -20349,6 +20358,220 @@ window._nxExcelConLogo = function(wbX, archivo){
 })();
 </script>
 <!-- ══ NEXO ADMINISTRACIÓN · CAJA CHICA · ACUSE (fin) ══ -->
+<!-- ══ NEXO VIÁTICOS SIN ORDEN (inicio) ══ -->
+<script>
+// ══ NEXO VIÁTICOS SIN ORDEN (2026-12-18, Miguel: «Necesito una opción para solicitar viáticos y liquidar sin necesidad de estar ligado
+//    a una orden de trabajo, hazlo posible desde el módulo de administración») ══
+// · Administración → «🧳 Viáticos». Usa la MISMA ventana de viáticos de las órdenes (solicitud, solicitudes adicionales, liquidación,
+//   descargar, imprimir y acuse de Finanzas) con una «orden» propia: { id, correlativo: 'VT-0001', _libre: true, viaticos, viaticosExtra }
+//   (tipo 'libre' en _getViaticosArray). En los documentos dice «N° VIÁTICO … SIN ORDEN DE TRABAJO» en vez del número de orden.
+// · Solo Gerencia (Miguel 18/12): se guarda en finanzas/<raíz>/viaticos/<id> (regla de la base v18), FUERA del árbol que guarda saveDB.
+// · Número por empresa (Miguel 18/12): VT-0001, VT-0002… con el contador finanzas/<raíz>/viaticos/_ultimo (solo sube: un número que se
+//   usó no se vuelve a dar aunque el viático se elimine). Se toma al guardar por primera vez (o al descargar / imprimir) y necesita señal.
+// · «🗑 Eliminar» (con PIN) la solicitud elimina el viático.
+(function(){
+  'use strict';
+  var R = (typeof _RAIZ_APP !== 'undefined' && _RAIZ_APP) ? _RAIZ_APP : 'montasa';
+  var EMP = R === 'montasa' ? 'MT RENTAL' : String(R).toUpperCase();   // (sin nombrar las otras raíces: crear_monhagro.js las cuenta)
+  var BASE = 'finanzas/' + R + '/viaticos', CONT = BASE + '/_ultimo';
+  var REGLA = '🔒 Falta publicar en la base la regla de los viáticos sin orden (reglas v18).';
+  var st = { lista: {}, ok: false, err: '', q: '', nuevo: null, escuchando: false, conectado: true, cont: null, zPrev: null };
+
+  // ── Utilidades ───────────────────────────────────────────────────────────
+  function db(){ return window._fbDB; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function num(v){ v = parseFloat(v); return isFinite(v) ? v : 0; }
+  function lps(n){ return 'L. ' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fIso(s){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || ''); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+  function aviso(t, mal){ try{ toast(t, mal); }catch(e){ if(mal) alert(t); } }
+  function TS(){ try{ return firebase.database.ServerValue.TIMESTAMP; }catch(e){ return Date.now(); } }
+  function quien(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim(); }
+  // Firebase devuelve las listas con huecos como objeto: se vuelven arreglo (las facturas conservan su posición: es su número)
+  function arr(x){
+    if(Array.isArray(x)) return x.map(function(y){ return y == null ? null : y; });
+    if(x && typeof x === 'object'){ var ks = Object.keys(x); if(ks.length && ks.every(function(k){ return /^\d+$/.test(k); })){
+      var b = []; ks.forEach(function(k){ b[+k] = x[k]; }); for(var i = 0; i < b.length; i++) if(b[i] === undefined) b[i] = null; return b; } }
+    return x;
+  }
+  function sol(v){
+    if(!v || typeof v !== 'object') return v;
+    v = Object.assign({}, v);
+    if(v.personas) v.personas = (arr(v.personas) || []).filter(Boolean);
+    if(v.facturas) v.facturas = arr(v.facturas) || [];
+    return v;
+  }
+  function normal(k, x){
+    var o = { id: x.id || k, correlativo: x.correlativo || '', n: x.n || 0, creado: x.creado || 0, creadoPor: x.creadoPor || '', _libre: true };
+    if(x.viaticos) o.viaticos = sol(x.viaticos);
+    var ex = arr(x.viaticosExtra); if(Array.isArray(ex)){ ex = ex.filter(Boolean).map(sol); if(ex.length) o.viaticosExtra = ex; }
+    return o;
+  }
+
+  // ── Lectura de la base (solo Gerencia: regla de Finanzas) ───────────────
+  function escuchar(){
+    var d = db(); if(!d || !d.ref){ setTimeout(escuchar, 1500); return; }
+    if(st.escuchando) return; st.escuchando = true;
+    d.ref(BASE).on('value', function(s){
+      var v = s.val() || {}, l = {};
+      Object.keys(v).forEach(function(k){ var x = v[k]; if(x && typeof x === 'object') l[k] = normal(k, x); });
+      st.lista = l; st.ok = true; st.err = ''; refrescar();
+    }, function(e){ st.err = (e && e.message) || 'sin permiso'; st.escuchando = false; refrescar(); });
+    try{ d.ref('.info/connected').on('value', function(s){ st.conectado = !!s.val(); }); }catch(e){}
+  }
+  function lista(){
+    var l = Object.keys(st.lista).map(function(k){ return st.lista[k]; });
+    if(st.nuevo && !st.lista[st.nuevo.id]) l.push(st.nuevo);
+    return l;
+  }
+  window._vlLista = lista;
+
+  // ── Guardar (lo llaman guardarViaticos, guardarLiquidacion, generarPDFViaticos y eliminarViaticosConPin) ──
+  function malEscribir(e){
+    var m = String((e && (e.code || e.message)) || e || '');
+    alert(/PERMISSION_DENIED|permission/i.test(m) ? REGLA + '\n\nEl viático no se guardó en la base.' : 'No se guardó el viático: ' + m);
+  }
+  function asegurarNumero(o){
+    if(o.correlativo) return Promise.resolve(true);
+    if(o._pidiendo) return o._pidiendo;
+    if(!st.conectado){
+      alert('Sin señal.\n\nEl viático nuevo necesita conexión para tomar su número (VT-…). Lo que escribiste queda en la lista como «Sin guardar»: ábrelo y vuelve a guardarlo cuando tengas señal.');
+      return Promise.resolve(false);
+    }
+    o._pidiendo = db().ref(CONT).transaction(function(c){ return (parseInt(c, 10) || 0) + 1; }).then(function(r){
+      o._pidiendo = null;
+      if(!r || !r.committed) throw new Error('no se pudo tomar el número');
+      var n = parseInt(r.snapshot.val(), 10); if(!n) throw new Error('número no válido');
+      o.n = n; o.correlativo = 'VT-' + String(n).padStart(4, '0'); return true;
+    }).catch(function(e){ o._pidiendo = null; malEscribir(e); return false; });
+    return o._pidiendo;
+  }
+  function escribir(o){
+    var d = JSON.parse(JSON.stringify({ v: o.viaticos || null, x: (o.viaticosExtra && o.viaticosExtra.length) ? o.viaticosExtra : null }));
+    var cambios = { id: o.id, correlativo: o.correlativo, n: o.n, empresa: EMP, viaticos: d.v, viaticosExtra: d.x, modificado: TS(), modificadoPor: quien() };
+    if(!st.lista[o.id] && !o._escrito){ cambios.creado = TS(); cambios.creadoPor = quien(); }
+    o._escrito = true;
+    return db().ref(BASE + '/' + o.id).update(cambios).then(function(){
+      if(st.nuevo && st.nuevo.id === o.id) st.nuevo = null; refrescar();
+    }, malEscribir);
+  }
+  // Devuelve una promesa: true = ya tiene número (y se manda a guardar); false = no se pudo (sin señal / sin regla) o se eliminó
+  window._vlGuardar = function(o){
+    if(!o || !o._libre) return Promise.resolve(true);
+    if(!o.viaticos && !(o.viaticosExtra && o.viaticosExtra.length)){   // se eliminó la solicitud → se elimina el viático
+      if(st.nuevo && st.nuevo.id === o.id) st.nuevo = null;
+      if(st.lista[o.id]) db().ref(BASE + '/' + o.id).remove().then(function(){ aviso('Viático ' + (o.correlativo || '') + ' eliminado ✓'); }, malEscribir);
+      refrescar(); return Promise.resolve(false);
+    }
+    return asegurarNumero(o).then(function(ok){ if(ok) escribir(o); refrescar(); return ok; });
+  };
+  window._vlRefrescar = function(){ refrescar(); };
+
+  // ── Abrir la ventana de viáticos encima de Administración ───────────────
+  // Administración (#vac-ov) está en z-index 9500 y la ventana de viáticos en 200: mientras está abierta, Administración baja a 150.
+  function abrir(id){
+    var ov = document.getElementById('vac-ov'); if(ov){ if(st.zPrev === null) st.zPrev = ov.style.zIndex || ''; ov.style.zIndex = '150'; }
+    try{ abrirViaticos(id, 'libre');
+      // «Sin guardar» (no tomó su número por falta de señal): se abre para editar, sin pedir PIN, y así se vuelve a guardar
+      var o = lista().find(function(x){ return x.id === id; });
+      if(o && !o.correlativo && o.viaticos && document.querySelector('#viaticos-overlay.open')){ _viaticosReadOnly = false; renderModalViaticos(o); }
+    }catch(e){ console.warn('viático sin orden', e); }
+    if(!document.querySelector('#viaticos-overlay.open')) restaurar();
+  }
+  function restaurar(){ var ov = document.getElementById('vac-ov'); if(ov && st.zPrev !== null) ov.style.zIndex = st.zPrev; st.zPrev = null; }
+  if(typeof window.cerrarViaticos === 'function'){
+    var _cv = window.cerrarViaticos;
+    window.cerrarViaticos = function(){
+      var r = _cv.apply(this, arguments);
+      try{ if(_viaticosTipo === 'libre'){ restaurar(); if(st.nuevo && !st.nuevo.viaticos && !st.nuevo.viaticosExtra && !st.nuevo._pidiendo) st.nuevo = null; refrescar(); } }catch(e){}
+      return r;
+    };
+  }
+  function nuevo(){
+    if(st.err && !st.ok){ alert('🔒 Los viáticos sin orden solo se usan en equipos aprobados como Gerencia.'); return; }
+    if(st.nuevo && !st.lista[st.nuevo.id] && (st.nuevo.viaticos || st.nuevo.viaticosExtra)){
+      alert('Tienes un viático nuevo «Sin guardar». Se abre ese: guárdalo (necesita señal) o elimínalo.'); abrir(st.nuevo.id); return;
+    }
+    st.nuevo = { id: 'vt' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), correlativo: '', n: 0, _libre: true };
+    abrir(st.nuevo.id);
+  }
+
+  // ── Lista (Administración → 🧳 Viáticos) ────────────────────────────────
+  window._vlPintar = function(c){ escuchar(); st.cont = c; pintar(); };
+  function enPantalla(){ return st.cont && document.body.contains(st.cont) && document.getElementById('vl-raiz'); }
+  function refrescar(){ if(enPantalla()) pintarItems(); }
+  function pintar(){
+    var c = st.cont; if(!c || !document.body.contains(c)) return;
+    c.innerHTML = '<div id="vl-raiz">'
+      + '<div class="card vl-cab"><div style="flex:1;min-width:200px"><div class="nm">🧳 Viáticos sin orden · ' + esc(EMP) + '</div>'
+      + '<div class="sub">Solicitud y liquidación de viáticos que no van ligados a una orden de trabajo.</div></div>'
+      + '<button type="button" class="bt bp" data-vl="nuevo" style="flex:none">➕ Nuevo viático</button></div>'
+      + '<input id="vl-buscar" placeholder="🔍 Buscar por número, destino, gestor o motivo" value="' + esc(st.q) + '" style="margin:0 0 10px">'
+      + '<div id="vl-items"></div></div>';
+    pintarItems();
+  }
+  function totalSol(o){ try{ return num(_viatTotalAsignado(o)); }catch(e){ return 0; } }
+  function liquidado(v){ return ((v && v.facturas) || []).reduce(function(s, f){ return s + (f ? num(f.monto) : 0); }, 0); }
+  function tieneLiq(v){ return ((v && v.facturas) || []).some(function(f){ return f && (f.descripcion || num(f.monto)); }); }
+  function chipLiq(o){
+    var A = window._nxAdmPrueba;   // el bloque de Administración (acuse de Finanzas)
+    try{ var ctx = A && A.ctxViat ? A.ctxViat(o) : null, a = ctx && A.acuseDe(ctx);
+      if(ctx) return a ? '<span class="cc-chip ok">🧾 Recibido por Finanzas</span>' : '<span class="cc-chip pend">🧾 Liquidado · pendiente de acuse</span>'; }catch(e){}
+    return '<span class="cc-chip ok">🧾 Liquidado</span>';
+  }
+  function item(o){
+    var v = o.viaticos || {}, liq = tieneLiq(v);
+    var chip = !o.correlativo ? '<span class="cc-chip mal">⚠️ Sin guardar</span>' : liq ? chipLiq(o) : '<span class="cc-chip pend">📝 Solicitado</span>';
+    var det = [fIso(v.fecha_doc), v.destino, v.gestor_nombre].filter(Boolean).map(esc).join(' · ');
+    return '<div class="card vl-it" role="button" tabindex="0" data-vl="abrir" data-id="' + esc(o.id) + '">'
+      + '<div class="vl-it1"><b>' + esc(o.correlativo || 'Nuevo · sin número') + '</b><b class="vl-tot">' + lps(totalSol(o)) + '</b></div>'
+      + (det ? '<div class="sub">' + det + '</div>' : '')
+      + (v.motivo ? '<div class="sub">Motivo: ' + esc(v.motivo) + '</div>' : '')
+      + '<div class="vl-it2">' + chip + (liq ? '<span class="sub">Liquidado ' + lps(liquidado(v)) + '</span>' : '') + '</div></div>';
+  }
+  function pintarItems(){
+    var el = document.getElementById('vl-items'); if(!el) return;
+    var bn = document.querySelector('#vl-raiz [data-vl="nuevo"]');
+    if(st.err && !st.ok){
+      if(bn) bn.style.display = 'none';
+      el.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:30px">🔒</div><div class="nm" style="margin:6px 0">Solo Gerencia</div>'
+        + '<div class="sub">Los viáticos sin orden solo se ven en equipos aprobados como <b>Gerencia</b>.</div></div>';
+      return;
+    }
+    if(bn) bn.style.display = '';
+    if(!st.ok){ el.innerHTML = '<div class="card" style="text-align:center;color:#667085">Cargando viáticos…</div>'; return; }
+    var q = norm(st.q);
+    var l = lista().filter(function(o){ if(!o.correlativo && !o.viaticos && !o.viaticosExtra) return false;
+      if(!q) return true; var v = o.viaticos || {}; return norm([o.correlativo, v.destino, v.gestor_nombre, v.motivo, v.cliente].join(' ')).indexOf(q) >= 0; })
+      .sort(function(a, b){ return (b.correlativo ? b.n : 1e9) - (a.correlativo ? a.n : 1e9); });
+    el.innerHTML = l.length ? l.map(item).join('')
+      : '<div class="card" style="text-align:center;color:#667085">' + (q ? 'Nada coincide con la búsqueda.' : 'Todavía no hay viáticos sin orden. Toca «➕ Nuevo viático».') + '</div>';
+  }
+  document.addEventListener('click', function(e){
+    var t = e.target.closest && e.target.closest('#vl-raiz [data-vl]'); if(!t) return;
+    var a = t.getAttribute('data-vl');
+    if(a === 'nuevo') return nuevo();
+    if(a === 'abrir') return abrir(t.getAttribute('data-id'));
+  });
+  document.addEventListener('keydown', function(e){ var t = e.target; if(t && t.classList && t.classList.contains('vl-it') && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); t.click(); } });
+  document.addEventListener('input', function(e){ if(e.target && e.target.id === 'vl-buscar'){ st.q = e.target.value; pintarItems(); } });
+
+  // ── Estilos ──────────────────────────────────────────────────────────────
+  (function(){
+    if(document.getElementById('nx-vl-css')) return;
+    var s = document.createElement('style'); s.id = 'nx-vl-css';
+    s.textContent = '#vl-raiz .vl-cab{display:flex;gap:10px;align-items:center;flex-wrap:wrap}'
+      + '#vl-raiz .vl-it{cursor:pointer}#vl-raiz .vl-it:hover{border-color:#9db4d0}'
+      + '#vl-raiz .vl-it1{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:15px;color:#1f3864}'
+      + '#vl-raiz .vl-tot{font-variant-numeric:tabular-nums;white-space:nowrap}'
+      + '#vl-raiz .vl-it2{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}';
+    document.head.appendChild(s);
+  })();
+  // Para pruebas
+  window._nxVlPrueba = { st: st, lista: lista, BASE: BASE };
+})();
+</script>
+<!-- ══ NEXO VIÁTICOS SIN ORDEN (fin) ══ -->
 <!-- ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (inicio) ══ -->
 <script>
 // ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (2026-11-26, pedido de Miguel; «sin asignar» corregido tras la auditoría de 35b6ed3) ══
