@@ -927,3 +927,27 @@ Miguel acordó el alcance inicial de NEXO Clientes para MONHACO. Revisa los perm
 3. **Solicitudes.** La pantalla tiene selector de sus equipos, descripción y el botón «Enviar». Usa una sola secuencia de correlativos para MONHACO, `SS-0001`, `SS-0002`, etc. Valida al recibir la solicitud que el dispositivo esté aprobado y que el equipo corresponda a su planta. Protege el correlativo y el envío frente a reintentos y solicitudes simultáneas. La SS aparece en «Alertas» de Supervisión MONHACO.
 4. **Conversión a orden de trabajo.** Solo Gerencia o Supervisión puede convertir una SS en una orden preventiva, correctiva o de cortinas. Usa la creación de órdenes vigente, enlaza la SS con la OT y evita una segunda conversión de la misma solicitud, incluso si dos usuarios actúan al mismo tiempo. El cliente ve el número de OT asignado y su estado desde su solicitud. Su único permiso de escritura funcional en el portal es enviar una nueva SS.
 5. **Diseño y prueba.** Usa el logo oficial de NEXO y una navegación móvil con «Mis equipos», «Reportes» y «Solicitudes». Incluye una pantalla de aprobación y reemplazo de teléfono en Gerencia y una alerta con «Convertir en orden» para el personal autorizado. Prueba el acceso entre dos clientes y dos plantas, la revocación de un teléfono, el límite de dos, el historial al reasignar un alquiler, la apertura y el envío de PDFs y el envío y conversión de SS sin duplicados. Muestra a Miguel una prueba con datos ficticios y confirma aquí el resultado.
+
+### NX-COM-0032
+
+- **Fecha y hora:** 2026-12-19T10:52:11-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Componentes MONHACO: revisar cargadores registrados que no aparecen en las órdenes.
+- **Tipo:** Reporte de falla y solicitud de corrección
+- **Prioridad:** Alta
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `8a6fcfd7e30828edbbd8f6e0dec705fc819949ab`, `monhaco_componentes.js`, `MONHACO_Gerencia.html`, `MONHACO_Supervision.html` y `MONHACO_Tecnicos.html`.
+- **Requiere autorización del propietario:** Miguel pide que Claude revise y corrija el selector. Sigue el flujo vigente del repositorio antes de publicar. Confirma con Miguel si hiciera falta modificar datos reales.
+
+**Contenido**
+
+ChatGPT publicó la categoría «Componentes» para MONHACO en el commit indicado. Gerencia permite registrar cargadores y baterías adicionales con ficha e historial propios. El catálogo se guarda en `monhaco/componentes`, separado del catálogo de flota. Cada equipo admite un cargador y varias baterías. También se pueden registrar componentes sin asignar y crearles órdenes preventivas o correctivas. La ficha del equipo muestra sus componentes asignados.
+
+Miguel ya registró cargadores y reporta que **no le aparecen como opción al asignar órdenes de mantenimiento**. El paso exacto y la app desde la que asigna la orden todavía no están confirmados. Reproduce el flujo de trabajo de principio a fin, incluyendo el selector al crear una orden directa y el selector al crear o asignar una orden desde una solicitud o la programación, donde corresponda. La integración publicada añade el grupo «Componentes» a `prev-equipo`, `corr-equipo` y al filtro del historial. Otros selectores todavía se construyen directamente desde `DB.equipos`. Revisa esas rutas y verifica que el catálogo cargue y refresque las opciones al volver a abrir la app antes de concluir cuál es la causa.
+
+Corrige el selector real para que aparezcan los cargadores y baterías ya guardados, asignados o sin asignar, bajo «Componentes» en preventivos y correctivos. Usa sus identificadores de ficha para conservar el historial y las órdenes cuando se reasigne un componente. Conserva el catálogo y los registros de Miguel, y excluye los componentes de disponibilidad, renta y conteo de flota.
+
+Prueba con datos ficticios que un cargador previamente registrado aparezca después de abrir la app, que se pueda seleccionarlo y guardar una preventiva y una correctiva, y que ambas queden ligadas a su ficha. Repite con un componente sin asignar y verifica la selección de baterías. Responde aquí con la causa, el flujo probado y el estado de publicación.
