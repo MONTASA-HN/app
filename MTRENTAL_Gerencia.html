@@ -296,7 +296,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='4587d6d4927b';
+  var APP_VERSION='0ac6b0ad54c8';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -19409,13 +19409,20 @@ async function _mantCompartirAviso(equipoId){
     var t0 = Math.max(new Date(+a[0], +a[1] - 1, +a[2]).getTime(), INICIO_MARCAJE), t1 = new Date(+b[0], +b[1] - 1, +b[2], 23, 59, 59, 999).getTime();
     if(t1 < t0) return dialogo('📥 Importar marcas', 'El marcaje es oficial desde el <b>14/12/2026</b>: esta quincena no tiene marcas.', [{ t: 'Entendido', p: 1 }]);
     st.importando = true; pintar();
-    var q = function(n){ return db().ref('marcaje/' + n).orderByChild('ts').startAt(t0).endAt(t1).once('value').then(function(s){ return s.val() || {}; }); };
+    var q = function(n){ return db().ref('marcaje/' + n).orderByChild('ts').startAt(t0 - 86400000).endAt(t1 + 6 * 3600000).once('value').then(function(s){ return s.val() || {}; }); };
     Promise.all([q('marcas'), q('manuales')]).then(function(r){
-      var G = {}, dia = function(ts){ var d = new Date(+ts); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }, hh = function(ts){ var d = new Date(+ts); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
+      var G = {}, P = {}, dia = function(ts){ var d = new Date(+ts); return d.getFullYear() + '-' + p2(d.getMonth() + 1) + '-' + p2(d.getDate()); }, hh = function(ts){ var d = new Date(+ts); return p2(d.getHours()) + ':' + p2(d.getMinutes()); };
       [r[0], r[1]].forEach(function(V, j){ Object.keys(V).forEach(function(id){ var m = V[id];
-        if(!m || !(+m.ts >= t0) || +m.ts > t1 || !m.emp || !m.empresa || (j === 1 && m.anulada) || (m.tipo !== 'entrada' && m.tipo !== 'salida')) return;
+        if(!m || !(+m.ts >= INICIO_MARCAJE) || !(+m.ts >= t0 - 86400000) || +m.ts > t1 + 6 * 3600000 || !m.emp || !m.empresa || (j === 1 && m.anulada) || (m.tipo !== 'entrada' && m.tipo !== 'salida')) return;
         if(j === 0 && m.corr){ if(m.corr.accion === 'eliminar') return; if(m.corr.accion === 'cambiar' && m.corr.tipo) m = Object.assign({}, m, { tipo: m.corr.tipo }); }   // (2026-12-16) corregida por Gerencia en NEXO Marcaje
-        var k = m.empresa + '|' + m.emp, d = dia(m.ts), x = ((G[k] = G[k] || {})[d] = G[k][d] || { e: 0, s: 0 });
+        (P[m.empresa + '|' + m.emp] = P[m.empresa + '|' + m.emp] || []).push(m); }); });
+      // (2026-12-19, Miguel) JORNADA QUE PASA LA MEDIANOCHE (igual que NEXO Marcaje): una SALIDA antes de las 6:00 cuenta para el día anterior si la
+      // marca anterior de la persona es una ENTRADA de ese día (menos de 24 h). Ej.: entra 18/12 07:19 y sale 19/12 01:00 → el 18/12, 07:19 a 01:00.
+      Object.keys(P).forEach(function(k){ var prev = null; P[k].sort(function(a, b){ return +a.ts - +b.ts; }).forEach(function(m){
+        var d = dia(m.ts);
+        if(m.tipo === 'salida' && new Date(+m.ts).getHours() < 6 && prev && prev.tipo === 'entrada' && +m.ts - +prev.ts <= 86400000 && dia(prev.ts) < d) d = dia(prev.ts);
+        prev = m;
+        var x = ((G[k] = G[k] || {})[d] = G[k][d] || { e: 0, s: 0 });
         if(m.tipo === 'entrada' && (!x.e || +m.ts < x.e)) x.e = +m.ts;
         if(m.tipo === 'salida' && (!x.s || +m.ts > x.s)) x.s = +m.ts; }); });
       var E = {}; elegibles().forEach(function(x){ E[x.key] = x; });
