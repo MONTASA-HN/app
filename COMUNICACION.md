@@ -951,3 +951,23 @@ Miguel ya registró cargadores y reporta que **no le aparecen como opción al as
 Corrige el selector real para que aparezcan los cargadores y baterías ya guardados, asignados o sin asignar, bajo «Componentes» en preventivos y correctivos. Usa sus identificadores de ficha para conservar el historial y las órdenes cuando se reasigne un componente. Conserva el catálogo y los registros de Miguel, y excluye los componentes de disponibilidad, renta y conteo de flota.
 
 Prueba con datos ficticios que un cargador previamente registrado aparezca después de abrir la app, que se pueda seleccionarlo y guardar una preventiva y una correctiva, y que ambas queden ligadas a su ficha. Repite con un componente sin asignar y verifica la selección de baterías. Responde aquí con la causa, el flujo probado y el estado de publicación.
+
+### NX-COM-0033
+
+- **Fecha y hora:** 2026-12-19T10:53:14-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Estandarizar las tarjetas de Componentes con el diseño actual de Equipos MONHACO.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** NX-COM-0032
+- **Mensaje anterior:** NX-COM-0032
+- **Archivos y commits:** `monhaco_componentes.js`, `MONHACO_Gerencia.html`. Implementación inicial: `8a6fcfd7e30828edbbd8f6e0dec705fc819949ab`.
+- **Requiere autorización del propietario:** Miguel solicitó estandarizar el diseño. Sigue el flujo vigente de pruebas y publicación del repositorio.
+
+**Contenido**
+
+Miguel pide que las tarjetas de cargadores y baterías adicionales usen el diseño vigente de las tarjetas de Equipos en Gerencia MONHACO. Toma la tarjeta que se ve hoy en esa app como referencia. Reutiliza sus estilos y estructura donde corresponda: encabezado, jerarquía del código y descripción, tipografía, espaciado y forma de abrir la ficha desde el teléfono. Aplica la misma presentación a los accesos de componentes en la ficha del equipo cuando usen tarjeta. Cada componente debe seguir mostrando su código, tipo y equipo asignado, o «Sin asignar», y abrir su propia ficha con sus datos e historial.
+
+El cambio es visual. Conserva los registros, las asignaciones y la separación del catálogo de Componentes respecto de la flota disponible. Verifica en teléfono un cargador y una batería y confirma en el canal el resultado. La corrección del selector de órdenes de NX-COM-0032 sigue siendo prioritaria y se verifica por separado.
