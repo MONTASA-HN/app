@@ -372,7 +372,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='0bed8e1e3d96';
+  var APP_VERSION='53af1a6ee4c2';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -3128,6 +3128,7 @@ function fillSel(id){
     o.textContent = e.codigo + ' – ' + (e.marca||'');
     sel.appendChild(o);
   });
+  if(window._nxComponentes) window._nxComponentes.ponerOpciones(sel);
   sel.value = cur;
 }
 
@@ -3142,7 +3143,7 @@ function fillHistSel(){
       ? '👤 '+(e.clienteNombre||e.cliente||'')+' — '+( e.marca||'')+' '+(e.modelo||'')
       : e.codigo + ' – ' + (e.marca||'');
     sel.appendChild(o);
-  });
+  });  if(window._nxComponentes) window._nxComponentes.ponerOpciones(sel);
 }
 
 
@@ -3444,9 +3445,15 @@ function solicitarPINAccion(callback, titulo, subtitulo){
 }
 
 
+function _eqDeOrden(valor){
+  const id = typeof valor === 'object' ? valor.equipoId : valor;
+  return DB.equipos.find(e => e && e.id === id) ||
+    (typeof valor === 'object' && valor.componente) ||
+    (window._nxComponentes && window._nxComponentes.modeloOrden(id));
+}
 function getEqLabel(id){
   if(id === '__cliente__') return 'Equipo de cliente';
-  const e = DB.equipos.find(x => x.id == id);
+  const e = _eqDeOrden(id);
   return e ? e.codigo + ' – ' + e.marca : id;
 }
 
@@ -3458,7 +3465,7 @@ function getEqLabelFull(p){
     if(p.clienteModelo) s += ' ' + p.clienteModelo;
     return s;
   }
-  return getEqLabel(p.equipoId);
+  return p.componente ? p.componente.codigo + ' – ' + p.componente.tipo : getEqLabel(p.equipoId);
 }
 
 function getEstadoLive(){/* not found */}
@@ -3516,7 +3523,7 @@ function _miniClientePrev(p){
 }
 function _miniClienteCorr(c){
   const isCli = c.equipoId==='__cliente__'||(DB.equipos||[]).find(e=>e.id===c.equipoId&&e.esEquipoCliente);
-  const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+  const eq = _eqDeOrden(c)||{};
   const eqSub = eq.codigo ? eq.codigo+' \u2013 '+(eq.marca||'') : (c.clienteNombre?'Cliente: '+c.clienteNombre:'\u2014');
   if(isCli) return (c.clienteNombre?'<div style="font-size:12px;font-weight:600;color:var(--text2);margin-top:2px">👤 '+_x(c.clienteNombre)+'</div>':'')+(c.clienteMarca?'<div style="font-size:11px;color:var(--text3);margin-top:1px">'+_x(c.clienteMarca)+(c.clienteModelo?' '+c.clienteModelo:'')+(c.clienteSerie?' · '+c.clienteSerie:'')+'</div>':'');
   return '<div class="card-sub">'+eqSub+'</div>';
@@ -4048,7 +4055,7 @@ function renderPreventivos(){
   });
   if(prevBuscar){
     list = list.filter(p=>{
-      const eq = DB.equipos.find(e=>e.id===p.equipoId)||{};
+      const eq = _eqDeOrden(p)||{};
       return (p.correlativo||'').toLowerCase().includes(prevBuscar)
         || (eq.codigo||'').toLowerCase().includes(prevBuscar)
         || (p.tecnico||'').toLowerCase().includes(prevBuscar)
@@ -4058,7 +4065,7 @@ function renderPreventivos(){
     // Also search in correctivos — if found there, show redirect banner
     if(!list.length){
       const enCorr = DB.correctivos.filter(c=>c.estado!=='Completado'&&c.estado!=='Cancelado').filter(c=>{
-        const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+        const eq = _eqDeOrden(c)||{};
         return (c.correlativo||'').toLowerCase().includes(prevBuscar)
           || (eq.codigo||'').toLowerCase().includes(prevBuscar)
           || (c.tecnico||'').toLowerCase().includes(prevBuscar)
@@ -4230,7 +4237,7 @@ function guardarPreventivo(finalizar=false){
   const correlativoPrev = nextCorrelativo();
   const entry = {id:uid(),correlativo:correlativoPrev,equipoId,equipoQuedo:(document.getElementById('prev-equipo-quedo')||{}).value||'',servicio:document.getElementById('prev-servicio').value||document.getElementById('prev-notas').value,fecha:fechaInicio,fechaInicio,fechaFin,horometro:document.getElementById('prev-horometro').value,tecnico:getTecnicos('prev-tecnicos-grid'),notas:document.getElementById('prev-notas').value.trim(),sugerencias:document.getElementById('prev-sugerencias').value.trim(),completado:false};
   entry.clienteOrden = ((document.getElementById('prev-cliente-orden')||{}).value||'').trim();
-  if(equipoId === '__cliente__' || document.getElementById('prev-equipo-cliente-sel')?.value){
+  if(equipoId === '__cliente__' || (!(_eqDeOrden(equipoId) || {}).esComponente && document.getElementById('prev-equipo-cliente-sel')?.value)){
     const nom   = document.getElementById('prev-cliente-nombre').value.trim();
     const marca  = document.getElementById('prev-cliente-marca').value.trim();
     const modelo = document.getElementById('prev-cliente-modelo').value.trim();
@@ -4252,6 +4259,11 @@ function guardarPreventivo(finalizar=false){
       if(nuevoId) entry.equipoId = nuevoId;
       toast('Equipo de cliente guardado ✓');
     }
+  }
+  const componente = window._nxComponentes && window._nxComponentes.modeloOrden(entry.equipoId);
+  if(componente){
+    entry.componente = componente;
+    entry.clienteOrden = entry.clienteOrden || 'MONHACO';
   }
   getFotoBase64('prev-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
@@ -4467,7 +4479,7 @@ function finalizarOrdenPreventivo(){
   const _esCliP = equipoId==='__cliente__' || !!(document.getElementById('prev-equipo-cliente-sel')||{}).value;
   const clienteOrdenP = ((document.getElementById('prev-cliente-orden')||{}).value||'').trim()
     || (_esCliP ? ((document.getElementById('prev-cliente-nombre')||{}).value||'').trim() : '');
-  if(!clienteOrdenP) faltantes.push('🏢 Cliente');
+  if(!clienteOrdenP && !(_eqDeOrden(equipoId) || {}).esComponente) faltantes.push('🏢 Cliente');
   faltantes.push.apply(faltantes, _faltanEquipoClienteForm('prev'));   // datos del equipo de cliente
   if(faltantes.length){
     alert('No se puede finalizar la orden.\nFaltan los siguientes campos:\n\n• '+faltantes.join('\n• '));
@@ -4487,7 +4499,7 @@ function renderCorrectivos(){
   });
   if(corrBuscar){
     list = list.filter(c=>{
-      const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+      const eq = _eqDeOrden(c)||{};
       return (c.correlativo||'').toLowerCase().includes(corrBuscar)
         || (eq.codigo||'').toLowerCase().includes(corrBuscar)
         || (c.tecnico||'').toLowerCase().includes(corrBuscar)
@@ -4496,7 +4508,7 @@ function renderCorrectivos(){
     });
     if(!list.length){
       const enPrev = DB.preventivos.filter(p=>!p.completado).filter(p=>{
-        const eq = DB.equipos.find(e=>e.id===p.equipoId)||{};
+        const eq = _eqDeOrden(p)||{};
         return (p.correlativo||'').toLowerCase().includes(corrBuscar)
           || (eq.codigo||'').toLowerCase().includes(corrBuscar)
           || (p.tecnico||'').toLowerCase().includes(corrBuscar)
@@ -4519,7 +4531,7 @@ function renderCorrectivos(){
   const el = document.getElementById('correctivos-list');
   if(!list.length){ el.innerHTML='<div class="empty">Sin correctivos abiertos</div>'; return; }
   el.innerHTML = list.map(c=>{
-    const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+    const eq = _eqDeOrden(c)||{};
     const eqSub = eq.codigo ? eq.codigo+' \u2013 '+(eq.marca||'') : (c.clienteNombre?'Cliente: '+c.clienteNombre:'\u2014');
     return `<div class="card" style="padding:12px 14px;cursor:pointer" onclick="toggleCard('${_idS(c.id)}')">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -4710,6 +4722,11 @@ function guardarCorrectivo(finalizar=false){
       entry.equipoId = yaExiste.id;
     }
   }
+  const componente = window._nxComponentes && window._nxComponentes.modeloOrden(entry.equipoId);
+  if(componente){
+    entry.componente = componente;
+    entry.clienteOrden = entry.clienteOrden || 'MONHACO';
+  }
   getFotoBase64('corr-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
     if(finalizar){ entry.estado='Completado'; entry.fechaCierre=new Date().toISOString().slice(0,10); }
@@ -4851,7 +4868,7 @@ function finalizarOrdenCorrectivo(){
   if(!diag)        faltantes.push('Diagnóstico / Trabajos realizados');
   const clienteOrdenC = ((document.getElementById('corr-cliente-orden')||{}).value||'').trim()
     || (equipoId==='__cliente__' ? ((document.getElementById('corr-cliente-nombre')||{}).value||'').trim() : '');
-  if(!clienteOrdenC) faltantes.push('🏢 Cliente');
+  if(!clienteOrdenC && !(_eqDeOrden(equipoId) || {}).esComponente) faltantes.push('🏢 Cliente');
   faltantes.push.apply(faltantes, _faltanEquipoClienteForm('corr'));   // datos del equipo de cliente
   if(faltantes.length){
     alert('No se puede finalizar la orden.\nFaltan los siguientes campos:\n\n• '+faltantes.join('\n• '));
@@ -4885,7 +4902,7 @@ function renderHistorial(){
   if(!all.length){ el.innerHTML='<div class="empty">Sin órdenes finalizadas</div>'; return; }
 
   el.innerHTML=all.map(x=>{
-    const eq=DB.equipos.find(e=>e.id===x.equipoId)||{};
+    const eq=_eqDeOrden(x)||{};
     const eqLabel=eq.codigo?eq.codigo+' – '+(eq.marca||''):(x.clienteNombre?'Cliente: '+x.clienteNombre:'—');
     const horas=calcHoras(x.fechaInicio,x.fechaFin);
 
@@ -5069,7 +5086,7 @@ function eliminarDelHistorial(tipo, id){
 function registrarOrdenCerrada(orden, tipo){
   // Accumulate closed orders in DB
   if(!DB.ordenesCerradas) DB.ordenesCerradas = [];
-  const eq = DB.equipos.find(e=>e.id===orden.equipoId)||{};
+  const eq = _eqDeOrden(orden)||{};
   const eqLabel = eq.codigo ? eq.codigo+' – '+(eq.marca||'') : (orden.clienteNombre||'Equipo de cliente');
   const hoy = new Date().toISOString().slice(0,10);
   // Avoid duplicates
@@ -5101,7 +5118,7 @@ function registrarOrdenCerrada(orden, tipo){
 
 function getEqLabel(id){
   if(id === '__cliente__') return 'Equipo de cliente';
-  const e = DB.equipos.find(x => x.id == id);
+  const e = _eqDeOrden(id);
   return e ? e.codigo + ' – ' + e.marca : id;
 }
 
@@ -10994,5 +11011,6 @@ async function rcCompartirPDF(id){
   window._nxPortal = { puente: puente, clientes: abrirClientes, _t: T, _copia: copiaReporte };
 })();
 </script>
+<script src="monhaco_componentes.js"></script>
 </body>
 </html>

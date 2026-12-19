@@ -405,7 +405,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='12160acae7fa';
+  var APP_VERSION='e5fffe383233';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -3607,6 +3607,7 @@ function abrirModal(id){
 
   aplicarColorHeader(e.estado || 'DISPONIBLE');
 
+  if(window._nxComponentes) window._nxComponentes.componentesEnFicha(document.getElementById('modal-body') || document.getElementById('modal-content'),id);
   document.getElementById('modal-overlay').classList.add('open');
   document.body.style.overflow = 'hidden';
 }
@@ -3741,6 +3742,7 @@ function fillSel(selId){
     o.textContent = e.codigo + ' – ' + e.marca + (e.cliente ? ' ('+e.cliente+')' : '');
     sel.appendChild(o);
   });
+  if(window._nxComponentes) window._nxComponentes.ponerOpciones(sel);
   sel.value = cur;
 }
 function fillHistSel(){
@@ -3750,11 +3752,18 @@ function fillHistSel(){
     const o = document.createElement('option'); o.value = e.id;
     o.textContent = e.codigo + ' – ' + e.marca; sel.appendChild(o);
   });
+  if(window._nxComponentes) window._nxComponentes.ponerOpciones(sel);
   sel.value = cur;
+}
+function _eqDeOrden(valor){
+  const id = typeof valor === 'object' ? valor.equipoId : valor;
+  return DB.equipos.find(e => e && e.id === id) ||
+    (typeof valor === 'object' && valor.componente) ||
+    (window._nxComponentes && window._nxComponentes.modeloOrden(id));
 }
 function getEqLabel(id){
   if(id === '__cliente__') return 'Equipo de cliente';
-  const e = DB.equipos.find(x => x.id == id);
+  const e = _eqDeOrden(id);
   return e ? e.codigo + ' – ' + e.marca : id;
 }
 function getEqLabelFull(p){
@@ -3764,7 +3773,7 @@ function getEqLabelFull(p){
     if(p.clienteModelo) s += ' ' + p.clienteModelo;
     return s;
   }
-  return getEqLabel(p.equipoId);
+  return p.componente ? p.componente.codigo + ' – ' + p.componente.tipo : getEqLabel(p.equipoId);
 }
 function estadoPrev(p){
   if(p.completado) return 'Completado';
@@ -7764,13 +7773,13 @@ function renderActividadReciente(){
   const items = [];
   DB.preventivos.forEach(p=>{
     if(p.completado){
-      const eq = DB.equipos.find(e=>e.id===p.equipoId)||{};
+      const eq = _eqDeOrden(p)||{};
       items.push({ fecha: p.fechaCompletado||p.fechaFin, tipo:'📋 Preventivo', label: p.servicio||'Mantenimiento', eq: eq.codigo||p.clienteNombre||'—', correlativo: p.correlativo });
     }
   });
   DB.correctivos.forEach(c=>{
     if(c.estado==='Completado'){
-      const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+      const eq = _eqDeOrden(c)||{};
       items.push({ fecha: c.fechaCierre||c.fechaFin, tipo:'🔧 Correctivo', label: c.sistema||'Reparación', eq: eq.codigo||c.clienteNombre||'—', correlativo: c.correlativo });
     }
   });
@@ -8093,7 +8102,7 @@ function renderPreventivos(){
   let list = [...DB.preventivos].filter(p=>!p.completado).sort((a,b)=>a.fecha.localeCompare(b.fecha));
   if(prevBuscar){
     list = list.filter(p=>{
-      const eq = DB.equipos.find(e=>e.id===p.equipoId)||{};
+      const eq = _eqDeOrden(p)||{};
       return (p.correlativo||'').toLowerCase().includes(prevBuscar)
         || (eq.codigo||'').toLowerCase().includes(prevBuscar)
         || (p.tecnico||'').toLowerCase().includes(prevBuscar)
@@ -8103,7 +8112,7 @@ function renderPreventivos(){
     // Also search in correctivos — if found there, show redirect banner
     if(!list.length){
       const enCorr = DB.correctivos.filter(c=>c.estado!=='Completado'&&c.estado!=='Cancelado').filter(c=>{
-        const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+        const eq = _eqDeOrden(c)||{};
         return (c.correlativo||'').toLowerCase().includes(prevBuscar)
           || (eq.codigo||'').toLowerCase().includes(prevBuscar)
           || (c.tecnico||'').toLowerCase().includes(prevBuscar)
@@ -8201,7 +8210,7 @@ function renderCorrectivos(){
   let list = [...DB.correctivos].filter(c=>c.estado!=='Completado'&&c.estado!=='Cancelado').sort((a,b)=>b.fecha.localeCompare(a.fecha));
   if(corrBuscar){
     list = list.filter(c=>{
-      const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+      const eq = _eqDeOrden(c)||{};
       return (c.correlativo||'').toLowerCase().includes(corrBuscar)
         || (eq.codigo||'').toLowerCase().includes(corrBuscar)
         || (c.tecnico||'').toLowerCase().includes(corrBuscar)
@@ -8210,7 +8219,7 @@ function renderCorrectivos(){
     });
     if(!list.length){
       const enPrev = DB.preventivos.filter(p=>!p.completado).filter(p=>{
-        const eq = DB.equipos.find(e=>e.id===p.equipoId)||{};
+        const eq = _eqDeOrden(p)||{};
         return (p.correlativo||'').toLowerCase().includes(corrBuscar)
           || (eq.codigo||'').toLowerCase().includes(corrBuscar)
           || (p.tecnico||'').toLowerCase().includes(corrBuscar)
@@ -8233,7 +8242,7 @@ function renderCorrectivos(){
   const el = document.getElementById('correctivos-list');
   if(!list.length){ el.innerHTML='<div class="empty">Sin correctivos abiertos</div>'; return; }
   el.innerHTML = list.map(c=>{
-    const eq = DB.equipos.find(e=>e.id===c.equipoId)||{};
+    const eq = _eqDeOrden(c)||{};
     const eqSub = eq.codigo ? eq.codigo+' \u2013 '+(eq.marca||'') : (c.clienteNombre?'Cliente: '+c.clienteNombre:'\u2014');
     return `<div class="card" style="padding:12px 14px;cursor:pointer" onclick="toggleCard('${_idS(c.id)}')">
     <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -8402,7 +8411,7 @@ function _renderOrdenesMantSup(el, tipo){
 
   el.innerHTML = backBtn + all.map((x,_i)=>_estHdr(tipo,all,_i)+(x=>{
     try{
-      const eq = DB.equipos.find(e=>e.id===x.equipoId)||{};
+      const eq = _eqDeOrden(x)||{};
       const eqLabel = eq.codigo ? eq.codigo+' – '+(eq.marca||'') : '—';
       const tiempos = calcTiemposOrden(x);
       const horas = tiempos.total !== '—' ? tiempos.total : calcHoras(x.fechaInicio, x.fechaFin||x.fechaCompletado||'');
@@ -8452,7 +8461,7 @@ function finalizarOrdenPreventivo(){
   if(!tecnico)     faltantes.push('Técnico responsable');
   if(!notas)       faltantes.push('Trabajo realizado');
   const clienteOrden = ((document.getElementById('prev-cliente-orden')||{}).value||'').trim() || (equipoId==='__cliente__' ? ((document.getElementById('prev-cliente-nombre')||{}).value||'').trim() : '');
-  if(!clienteOrden) faltantes.push('🏢 Cliente');
+  if(!clienteOrden && !(_eqDeOrden(equipoId) || {}).esComponente) faltantes.push('🏢 Cliente');
   faltantes.push.apply(faltantes, _faltanEquipoClienteForm('prev'));   // datos del equipo de cliente
   if(faltantes.length){
     alert('No se puede finalizar la orden.\nFaltan los siguientes campos:\n\n• '+faltantes.join('\n• '));
@@ -8483,7 +8492,7 @@ function finalizarOrdenCorrectivo(){
   if(!tecnico)     faltantes.push('Técnico asignado');
   if(!diag)        faltantes.push('Diagnóstico / Trabajos realizados');
   const clienteOrden = ((document.getElementById('corr-cliente-orden')||{}).value||'').trim() || (equipoId==='__cliente__' ? ((document.getElementById('corr-cliente-nombre')||{}).value||'').trim() : '');
-  if(!clienteOrden) faltantes.push('🏢 Cliente');
+  if(!clienteOrden && !(_eqDeOrden(equipoId) || {}).esComponente) faltantes.push('🏢 Cliente');
   faltantes.push.apply(faltantes, _faltanEquipoClienteForm('corr'));   // datos del equipo de cliente
   if(faltantes.length){
     alert('No se puede finalizar la orden.\nFaltan los siguientes campos:\n\n• '+faltantes.join('\n• '));
@@ -8541,6 +8550,11 @@ function guardarPreventivo(finalizar=false){
     }
   }
   entry.clienteOrden = ((document.getElementById('prev-cliente-orden')||{}).value||'').trim() || entry.clienteNombre || '';
+  const componente = window._nxComponentes && window._nxComponentes.modeloOrden(entry.equipoId);
+  if(componente){
+    entry.componente = componente;
+    entry.clienteOrden = entry.clienteOrden || 'MONHACO';
+  }
   getFotoBase64('prev-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
     if(finalizar){ entry.completado=true; entry.estado='Completado'; entry.fechaCompletado=new Date().toISOString().slice(0,10); }
@@ -8599,7 +8613,7 @@ function completarPreventivo(id){
   if((p.ubicacion||'campo')==='campo' && !p.retornoPlantel) faltantes.push('🏭 Hora de llegada al plantel');   // 2026-10-14
   if(!p.tecnico)       faltantes.push('Técnico(s) asignado(s)');
   if(!p.notas)         faltantes.push('Trabajo realizado');
-  if(!p.horometro)     faltantes.push('Horómetro');
+  if(!p.horometro && !(_eqDeOrden(p) || {}).esComponente)     faltantes.push('Horómetro');
   if(p.estado==='Pendiente') faltantes.push('Estado (debe cambiar a En proceso)');
   // ── VALIDACIÓN: firma obligatoria ──
   const firmaData = getFirmaData(id);
@@ -8753,6 +8767,11 @@ function guardarCorrectivo(finalizar=false){
     }
   }
   entry.clienteOrden = ((document.getElementById('corr-cliente-orden')||{}).value||'').trim() || entry.clienteNombre || '';
+  const componente = window._nxComponentes && window._nxComponentes.modeloOrden(entry.equipoId);
+  if(componente){
+    entry.componente = componente;
+    entry.clienteOrden = entry.clienteOrden || 'MONHACO';
+  }
   getFotoBase64('corr-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
     if(finalizar){ entry.estado='Completado'; entry.fechaCierre=new Date().toISOString().slice(0,10); }
@@ -8868,7 +8887,7 @@ function eliminarCorrectivo(id){
 function registrarOrdenCerrada(orden, tipo){
   // Accumulate closed orders in DB
   if(!DB.ordenesCerradas) DB.ordenesCerradas = [];
-  const eq = DB.equipos.find(e=>e.id===orden.equipoId)||{};
+  const eq = _eqDeOrden(orden)||{};
   const eqLabel = eq.codigo ? eq.codigo+' – '+(eq.marca||'') : (orden.clienteNombre||'Equipo de cliente');
   const hoy = new Date().toISOString().slice(0,10);
   // Avoid duplicates
@@ -18264,5 +18283,6 @@ window._nxExcelConLogo = function(wbX, archivo){
   window._nxPortal = { puente: puente, clientes: abrirClientes, _t: T, _copia: copiaReporte };
 })();
 </script>
+<script src="monhaco_componentes.js"></script>
 </body>
 </html>

@@ -146,6 +146,8 @@ const G_SOBRAN = 180;   // (09/12) -2: comentarios de Administración escondida 
 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');
+  // El catálogo y la etiqueta de mantenimiento interno de componentes son solo de MONHACO.
+  s = s.replace(/<script src="monhaco_componentes\.js"><\/script>\r?\n/, '').replace(/entry\.clienteOrden = entry\.clienteOrden \|\| 'MONHACO';/g, "entry.clienteOrden = entry.clienteOrden || 'MONHAGRO';");
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
   s = sinClientes(s, 'MONHAGRO_Gerencia');
   s = aplicar(s, G_ANTES, 'MONHAGRO_Gerencia');
@@ -266,6 +268,8 @@ const T_REGLAS = [
 const T_SOBRAN = 102;   // (09/12) -1: comentario de las vacaciones apagadas   // revisados a mano el 04/12 (node dev/crear_monhagro.js --sobrantes; +1 lista de clientes de MONHACO, -1 cliente interno de cobros)
 function crearTecnicos() {
   let s = fs.readFileSync('MONHACO_Tecnicos.html', 'utf8');
+  // El catálogo y la etiqueta de mantenimiento interno de componentes son solo de MONHACO.
+  s = s.replace(/<script src="monhaco_componentes\.js"><\/script>\r?\n/, '').replace(/entry\.clienteOrden = entry\.clienteOrden \|\| 'MONHACO';/g, "entry.clienteOrden = entry.clienteOrden || 'MONHAGRO';");
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
   s = sinClientes(s, 'MONHAGRO_Tecnicos');
   s = aplicar(s, T_ANTES, 'MONHAGRO_Tecnicos');
