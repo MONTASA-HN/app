@@ -212,12 +212,14 @@ function _nxPoner(obj, ruta, valor){
 function _nxTx(base, key, id, fn){
   var db = window._fbDB; if(!db || !id) return Promise.resolve(false);
   var una = function(k){
+    var _antF = null;   // (2026-12-19) registro de fichas: lo que tenía la base justo antes
     return db.ref(base + '/' + k).transaction(function(cur){
       if(cur === null) return null;                 // aún sin dato: Firebase la repite con el valor real del servidor
       if(!cur || cur.id !== id) return;             // en esa posición hay OTRO registro: no escribir
       var _ant = /\/equipos$/.test(base) ? { horometro: cur.horometro, kilometraje: cur.kilometraje } : null;   // (2026-10-20) no bajar
+      if(_ant) _antF = { estado: cur.estado, cliente: cur.cliente, ubicacion: cur.ubicacion };   // (2026-12-19) antes de cambiarla
       var _r = fn(cur); if(_ant && _r && typeof window._nxNoBajar === 'function') window._nxNoBajar(_r, _ant); return _r;
-    }).then(function(r){ var v = r && r.snapshot && r.snapshot.val(); return !!(r && r.committed && v && v.id === id); });
+    }).then(function(r){ var v = r && r.snapshot && r.snapshot.val(), ok = !!(r && r.committed && v && v.id === id); if(ok && _antF) _nxRegFicha(base, v, _antF); return ok; });
   };
   return una(key).then(function(ok){
     if(ok) return true;
@@ -228,6 +230,22 @@ function _nxTx(base, key, id, fn){
   }).catch(function(e){ try{ console.warn('Escritura segura falló', base, id, e && e.message); }catch(_){} return false; });
 }
 function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, function(cur){ return _nxPoner(cur, campo, valor); }); }
+// (2026-12-19, Miguel) Registro de cambios de FICHAS en escrituras directas (entregas, retiros, ubicación…): si cambió en la base el estado,
+// el cliente o la ubicación de un equipo, se anota en <raíz>/_regFicha quién, con qué app y versión. Solo anota.
+function _nxRegFicha(base, v, antes){
+  try{
+    var c = {}, hay = false;
+    ['estado', 'cliente', 'ubicacion'].forEach(function(k){ var x = antes[k] == null ? '' : String(antes[k]), y = v[k] == null ? '' : String(v[k]); if(x !== y){ c[k] = { antes: x, despues: y }; hay = true; } });
+    if(!hay || !window._fbDB) return;
+    var A = window._nxAcceso || {}, r = A.registro || {};
+    window._fbDB.ref(String(base).split('/')[0] + '/_regFicha/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).set({
+      ts: Date.now(), equipo: String(v.codigo || v.id || ''), equipoId: String(v.id || ''), cambios: c, via: 'directo',
+      app: String(location.pathname.split('/').pop() || '').replace(/\.html$/i, ''), v: String(window._nxVersion || window.APP_VERSION || ''),
+      uid: A.uid || '', quien: String(((r.nombre || '') + ' ' + (r.apellido || '')).trim()), rol: String(r.rol || ''),
+      nav: String((navigator && navigator.userAgent) || '').slice(0, 160)
+    }).catch(function(){});
+  }catch(e){}
+}
 </script>
 <script>
 // ══ ACTUALIZACIÓN AUTOMÁTICA DE LA APP ════════════════════════════════════════
@@ -241,7 +259,7 @@ function _nxSetSeguro(base, key, id, campo, valor){ return _nxTx(base, key, id, 
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='cd0dcf7c5c7c';
+  var APP_VERSION='66575ae1ceec';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();

@@ -107,7 +107,7 @@ window._nxSpecFuera = function(spec){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='d3f6b521cbdb';
+  var APP_VERSION='19bb8016b838';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -443,6 +443,24 @@ var _Sync = (function(){
       }).catch(function(){});
     }catch(e){}
   }
+  // (2026-12-19, Miguel) Registro de cambios de FICHAS: si al confirmarse una subida cambió en la base el estado, el cliente o la ubicación de
+  // un equipo (comparado con lo que la base tenía justo antes), se anota en raíz/_regFicha quién, con qué app/versión y desde cuándo lo
+  // tenía marcado este teléfono. Solo anota: es para saber quién cambia una ficha sin orden (E-44, 19/12).
+  function _regFicha(col, id, antes, v){
+    try{
+      if(col !== 'equipos' || !antes || !v) return;
+      var c = {}, hay = false;
+      ['estado', 'cliente', 'ubicacion'].forEach(function(k){ var x = antes[k] == null ? '' : String(antes[k]), y = v[k] == null ? '' : String(v[k]);
+        if(x !== y){ c[k] = { antes: x, despues: y, marcadoDesde: sucioTs[col + '/' + id + '/' + k] || null }; hay = true; } });
+      if(!hay) return;
+      var a = window._nxAcceso || {}, r = a.registro || {};
+      db.ref(raiz + '/_regFicha/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).set({
+        ts: Date.now(), equipo: String(v.codigo || id), equipoId: id, cambios: c, via: 'sincronizador', app: _APPK, v: String(window._nxVersion || window.APP_VERSION || ''),
+        uid: a.uid || '', quien: String(((r.nombre || '') + ' ' + (r.apellido || '')).trim()), rol: String(r.rol || ''),
+        nav: String((navigator && navigator.userAgent) || '').slice(0, 160)
+      }).catch(function(){});
+    }catch(e){}
+  }
   function _actualizar(col, id, cambios, quitar, intento){
     var k = claves[col][id];
     if(k === undefined) return _perdido(col, id);
@@ -450,11 +468,12 @@ var _Sync = (function(){
     var ref = db.ref(raiz + '/' + col + '/' + k), llaveS = col + '/' + id, marca = {};
     Object.keys(cambios).forEach(function(c){ marca[c] = _h(cambios[c]); });
     quitar.forEach(function(c){ marca[c] = VACIO; });
-    subiendo[llaveS] = marca;
+    subiendo[llaveS] = marca; var _antF = null;   // (2026-12-19) registro de fichas: lo que tenía la base justo antes
     return ref.transaction(function(cur){
       if(cur === null) return cur;       // aún sin dato local: Firebase reintenta con el real
       if(!cur || cur.id !== id) return;  // en esa posición hay otro registro: abortar
       var _ant = col === 'equipos' ? { horometro: cur.horometro, kilometraje: cur.kilometraje } : null;   // (2026-10-20) no bajar
+      _antF = col === 'equipos' ? { estado: cur.estado, cliente: cur.cliente, ubicacion: cur.ubicacion } : null;   // (2026-12-19)
       Object.keys(cambios).forEach(function(c){ cur[c] = cambios[c]; });
       quitar.forEach(function(c){ delete cur[c]; });
       if(_ant && typeof window._nxNoBajar === 'function') window._nxNoBajar(cur, _ant);
@@ -467,6 +486,7 @@ var _Sync = (function(){
         Object.keys(cambios).forEach(function(c){ hb[c] = _h(cambios[c]); });
         quitar.forEach(function(c){ delete hb[c]; });
         _guardarBase();
+        _regFicha(col, id, _antF, v);    // (2026-12-19) antes de limpiar las marcas (para «marcadoDesde»)
         _limpiarSucio(col, id, marca);   // (2026-10-28) confirmado por el servidor
         return;
       }
