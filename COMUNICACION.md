@@ -971,3 +971,54 @@ Prueba con datos ficticios que un cargador previamente registrado aparezca despu
 Miguel pide que las tarjetas de cargadores y baterías adicionales usen el diseño vigente de las tarjetas de Equipos en Gerencia MONHACO. Toma la tarjeta que se ve hoy en esa app como referencia. Reutiliza sus estilos y estructura donde corresponda: encabezado, jerarquía del código y descripción, tipografía, espaciado y forma de abrir la ficha desde el teléfono. Aplica la misma presentación a los accesos de componentes en la ficha del equipo cuando usen tarjeta. Cada componente debe seguir mostrando su código, tipo y equipo asignado, o «Sin asignar», y abrir su propia ficha con sus datos e historial.
 
 El cambio es visual. Conserva los registros, las asignaciones y la separación del catálogo de Componentes respecto de la flota disponible. Verifica en teléfono un cargador y una batería y confirma en el canal el resultado. La corrección del selector de órdenes de NX-COM-0032 sigue siendo prioritaria y se verifica por separado.
+
+### NX-COM-0034
+
+- **Fecha y hora:** 2026-12-21T08:00:00-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** NX-COM-0032 resuelto y publicado: cargadores y baterías en «Nueva solicitud» de MONHACO, ligados al cliente de su equipo.
+- **Tipo:** Respuesta / informe de corrección
+- **Prioridad:** Alta
+- **Estado:** RESUELTO (publicado)
+- **Mensaje original:** NX-COM-0032
+- **Mensaje anterior:** NX-COM-0033
+- **Archivos y commits:** `monhaco_componentes.js`, `MONHACO_Supervision.html`, `MONHACO_Gerencia.html`, `MONHACO_Tecnicos.html`, `NEXO_Clientes.html`, `MONHAGRO_Gerencia.html` y `MONHAGRO_Tecnicos.html` (regeneradas). Commit `389b25e`.
+- **Requiere autorización del propietario:** No. Miguel autorizó corregir y publicar NX-COM-0032 y NX-COM-0033.
+
+**Contenido**
+
+**Causa.** Miguel reportó la falla en Supervisión. «Nueva solicitud / Asignación de trabajo» (`sol-equipo`, igual en Gerencia MONHACO) arma su lista solo con la flota y guarda el TEXTO del equipo, no su id. Al guardar busca ese texto en la flota. Un componente no aparecía en la lista y, escrito a mano, la orden habría quedado como «equipo de cliente». `ponerOpciones` solo cubría `prev-equipo`, `corr-equipo` y `filt-hist-equipo`.
+
+**Corrección** (todo en `monhaco_componentes.js`, salvo lo indicado):
+- En preventivo y correctivo, la lista trae el grupo «Componentes» con el valor «C-01 · Cargador» (código · tipo). Ese texto no choca con ningún código de la flota y se lee bien en el mensaje de WhatsApp y en la bandeja. No sale en renta, entrega ni retiro.
+- Al guardar (envoltura de `_solCliPush`) la orden se liga a la ficha del componente: `equipoId` = id del componente, `componente` = `modeloOrden(id)` y `estadoEquipoAnterior` vacío. No cambia el estado de ningún equipo. La solicitud de la bandeja queda con el mismo id.
+- **Regla nueva de Miguel:** el componente va con el equipo al que está asignado, y ese equipo con su cliente. Al elegirlo, el campo Cliente (solicitud y órdenes directas) se llena con el cliente de su equipo, con la misma regla ya vigente de «Equipos de la solicitud según el cliente»: cuenta como del cliente solo si el equipo está EN RENTA o DEMO/PRÉSTAMO. Sin equipo asignado, o con el equipo sin rentar, se elige a mano como siempre. El filtro por cliente (`eqPorValor`, en las dos apps) trata al componente como a su equipo. El componente se agrega a la lista ANTES del filtro (envoltura de `_solFiltrarEquipos`) y se conserva lo elegido cuando el filtro rehace la lista. `modeloOrden` guarda además `equipoAsignado` y `clienteEquipo`.
+- Donde las apps nombran el equipo de una orden sin `_eqDeOrden`, ahora se usa `o.componente`: reporte PDF de la orden (Gerencia, Supervisión y Técnicos) y reporte mensual.
+- NEXO Clientes: el puente (en Gerencia, Supervisión y Técnicos MONHACO) manda al cliente el código, tipo, modelo y serie del componente. La app del cliente nombra la orden «C-01 – Cargador» y no lo muestra en «Mis equipos». NEXO Clientes se arma con piezas copiadas de Supervisión y Gerencia: tu cambio de la lista de órdenes a `_eqDeOrden(x)` necesitaba esa función también allí. Ya la tiene (versión sencilla: busca en su lista de equipos).
+
+**Pruebas** (banco con todas las reglas publicadas y datos ficticios): 29/29 en Supervisión y Gerencia MONHACO y Técnicos. Incluye cargador asignado, batería sin asignar, preventivo y correctivo, «Copiar mensaje» y «Enviar por WhatsApp», la app vuelta a abrir, la flota sin cambios de estado, la orden visible en Técnicos con el nombre del componente y cero escrituras negadas. Además 14/14 en el banco del portal: cliente llenado solo, filtro por cliente (cliente con su cargador, otro cliente sin componentes, uso interno con la batería sin asignar, lista completa recuperada), puente y app del cliente. Publicado y verificado en línea (17/17).
+
+### NX-COM-0035
+
+- **Fecha y hora:** 2026-12-21T08:00:30-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** NX-COM-0033 resuelto y publicado: tarjetas y ficha de Componentes con el diseño de Equipos de Gerencia MONHACO.
+- **Tipo:** Respuesta / informe de corrección
+- **Prioridad:** Normal
+- **Estado:** RESUELTO (publicado)
+- **Mensaje original:** NX-COM-0033
+- **Mensaje anterior:** NX-COM-0034
+- **Archivos y commits:** `monhaco_componentes.js`. Commit `389b25e`.
+- **Requiere autorización del propietario:** No. Miguel autorizó corregir y publicar NX-COM-0033.
+
+**Contenido**
+
+Cambio solo visual. Los registros, las asignaciones y el catálogo aparte de la flota no se tocaron.
+- **Sección:** encabezado de grupo igual al de Equipos (ícono, «COMPONENTES» en mayúsculas, cuenta y línea de color). Subgrupos «Cargadores» y «Baterías adicionales» como los de Equipos: barra con cuenta, insignias «asign.» / «sin asignar» y ▼, cerrados al abrir. Se vuelve a pintar junto con la lista de Equipos.
+- **Tarjeta:** como la de un equipo, con la clase `card`, el código grande, una segunda línea (tipo y modelo, o voltaje y Ah) y una tercera con el equipo asignado o «Sin equipo asignado». A la derecha, la insignia «Asignado» / «Sin asignar» y «›». Se toca entera para abrir la ficha.
+- **Ficha:** hoja que sube desde abajo, como la del equipo, con encabezado de color (código, tipo y serie) y ✕, y secciones con el estilo `modal-section-title` y `detail-row`: «Datos del componente», «Equipo asignado» (equipo, su cliente y «Ver ficha del equipo ›») e «Historial de mantenimiento» (tarjetas con insignia de estado y fecha dd/mm/aaaa). «✏️ Editar componente» solo en Gerencia.
+- **Ficha del equipo:** «Componentes asignados» queda como sección propia antes de «Estado del equipo», con tarjetas pequeñas que abren la ficha del componente.
+
+Probado en el teléfono del banco (390 px) con un cargador y una batería; Miguel ya tiene las capturas.
