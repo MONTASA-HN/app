@@ -18,7 +18,7 @@
 // Compara APP_VERSION con version.json; si hay una más nueva, recarga sola. NUNCA recarga si ya se tocó un campo o la cámara.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='d624452d2189';
+  var APP_VERSION='b894ab89913d';
   window._nxVersion = APP_VERSION;
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1040,7 +1040,7 @@ function _renderOrdenesMantSup(el, tipo){
 
   el.innerHTML = backBtn + all.map((x,_i)=>_estHdr(tipo,all,_i)+(x=>{
     try{
-      const eq = DB.equipos.find(e=>e.id===x.equipoId)||{};
+      const eq = _eqDeOrden(x)||{};
       const eqLabel = eq.codigo ? eq.codigo+' – '+(eq.marca||'') : '—';
       const tiempos = calcTiemposOrden(x);
       const horas = tiempos.total !== '—' ? tiempos.total : calcHoras(x.fechaInicio, x.fechaFin||x.fechaCompletado||'');
@@ -1073,6 +1073,7 @@ function fillHistSel(){
     const o = document.createElement('option'); o.value = e.id;
     o.textContent = e.codigo + ' – ' + e.marca; sel.appendChild(o);
   });
+  if(window._nxComponentes) window._nxComponentes.ponerOpciones(sel);
   sel.value = cur;
 }
 let _carpetaMantSup = null; var _estadoMant = '';
@@ -1574,7 +1575,7 @@ function _rmOrdenes(cliente, mes){
 }
 function _rmEquipoTxt(o){
   if(o.equipoId){
-    const eq = (DB.equipos||[]).find(function(e){ return e && e.id===o.equipoId; });
+    const eq = (DB.equipos||[]).find(function(e){ return e && e.id===o.equipoId; }) || o.componente;   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
     if(eq) return eq.codigo+(eq.marca?' — '+eq.marca:'');
   }
   return o.clienteNombre || o.ubicacion || '—';
@@ -2184,7 +2185,7 @@ async function _horGenerarPDF(mes, clienteFiltro, modo){
     });
     return _logo;
   }
-  function equipoDe(o){ var d = base(); return (d && o.equipoId) ? (arr(d.equipos).find(function(e){ return e && e.id === o.equipoId; }) || null) : null; }
+  function equipoDe(o){ var d = base(); return (d && o.equipoId) ? (arr(d.equipos).find(function(e){ return e && e.id === o.equipoId; }) || o.componente || null) : null; }   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
   function clienteDe(o, e){ return String(o.clienteOrden || o.clienteNombre || o.cliente || (e && (e.clienteNombre || e.cliente)) || '').trim(); }
   function filasEquipo(o, e){
     var cod = e && !e.esEquipoCliente ? (e.codigo || '') : '';
@@ -2491,7 +2492,7 @@ async function _horGenerarPDF(mes, clienteFiltro, modo){
   }
   function equipoDe(o){
     var eq = (BD().equipos || []).find(function(e){ return e && e.id===o.equipoId; });
-    return eq || null;
+    return eq || o.componente || null;   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
   }
   // Cliente de la orden: el campo manual de la orden y, si no hay, el que ya traía
   function clienteDe(o, eq){
@@ -2968,6 +2969,9 @@ async function _horGenerarPDF(mes, clienteFiltro, modo){
 
   // De la copia publicada a lo que esperan las piezas de las apps
   var CAMPO = { prev: 'preventivos', corr: 'correctivos', cort: 'cortinas' }, TIPO = { prev: 'P', corr: 'C', cort: 'CT' };
+  // (2026-12-19) Las piezas copiadas de las apps nombran el equipo de una orden con _eqDeOrden (allá también busca cargadores y baterías).
+  // Aquí basta la lista de equipos: el de cada orden (también un cargador o batería) ya está en ella, aunque no sea de «Mis equipos».
+  window._eqDeOrden = function(v){ var id = v && typeof v === 'object' ? v.equipoId : v; return (DB.equipos || []).find(function(e){ return e && e.id === id; }) || null; };
   function aEquipo(id, e, fuera){ return { id: id, codigo: String(e.c || ''), tipo: e.ti || '', marca: e.m || '', modelo: e.mo || '', serie: e.s || '', capacidad: e.cap || '', combustible: e.co || '', horometro: e.h || '', estado: e.es || 'DISPONIBLE', esEquipoCliente: !!e.pro, cliente: D.cliente, clienteNombre: e.pro ? D.cliente : '', _fuera: !!fuera }; }
   function aOrden(id, o, r){
     var t = o.t, q = r || {}, eq = q.eq || o.eq, fin = o.est === 'Completado', ped = q.ped || o.txt || '';

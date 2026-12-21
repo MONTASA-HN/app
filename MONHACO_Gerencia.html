@@ -314,7 +314,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='a8699bd43f15';
+  var APP_VERSION='5329ac0e0f44';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -6467,7 +6467,7 @@ function _rmListaCss(){
 }
 function _rmEquipoTxt(o){
   if(o.equipoId){
-    const eq = (DB.equipos||[]).find(function(e){ return e && e.id===o.equipoId; });
+    const eq = (DB.equipos||[]).find(function(e){ return e && e.id===o.equipoId; }) || o.componente;   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
     if(eq) return eq.codigo+(eq.marca?' — '+eq.marca:'');
   }
   return o.clienteNombre || o.ubicacion || '—';
@@ -14591,7 +14591,7 @@ function _cliOrdenAlCerrar(o){
   }
   function equipoDe(o){
     var eq = (BD().equipos || []).find(function(e){ return e && e.id===o.equipoId; });
-    return eq || null;
+    return eq || o.componente || null;   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
   }
   // Cliente de la orden: el campo manual de la orden y, si no hay, el que ya traía
   function clienteDe(o, eq){
@@ -16748,7 +16748,7 @@ function _sigNumero(pref, lista){
     return { nombre: e, tipo: 'lista' };
   }
   function norm(t){ return (typeof _solCliNorm === 'function') ? _solCliNorm(t) : String(t || '').toUpperCase().trim(); }
-  function eqPorValor(v){ return (DB.equipos || []).find(function(e){ return e && (e.codigo === v || e.id === v); }); }
+  function eqPorValor(v){ return (DB.equipos || []).find(function(e){ return e && (e.codigo === v || e.id === v); }) || (window._nxComponentes && window._nxComponentes.equipoDeEtiqueta ? window._nxComponentes.equipoDeEtiqueta(v) : undefined); }   /* (2026-12-19) cargador o batería: cuenta como su equipo */
   function aviso(sel, txt){
     var id = sel.id + '-nx-aviso', a = document.getElementById(id);
     if(!txt){ if(a) a.remove(); return; }
@@ -22096,7 +22096,7 @@ window._nxExcelConLogo = function(wbX, archivo){
     });
     return _logo;
   }
-  function equipoDe(o){ var d = base(); return (d && o.equipoId) ? (arr(d.equipos).find(function(e){ return e && e.id === o.equipoId; }) || null) : null; }
+  function equipoDe(o){ var d = base(); return (d && o.equipoId) ? (arr(d.equipos).find(function(e){ return e && e.id === o.equipoId; }) || o.componente || null) : null; }   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
   function clienteDe(o, e){ return String(o.clienteOrden || o.clienteNombre || o.cliente || (e && (e.clienteNombre || e.cliente)) || '').trim(); }
   function filasEquipo(o, e){
     var cod = e && !e.esEquipoCliente ? (e.codigo || '') : '';
@@ -22585,6 +22585,7 @@ window._nxExcelConLogo = function(wbX, archivo){
   function firmaDe(o){ return /^data:image\//.test(o.firma || '') ? o.firma : null; }
   function eqCorto(o){
     var e = ficha(o.equipoId); if(e) return limpio({ id: e.id, c: e.codigo, ti: e.subtipo || e.tipo, m: e.marca, mo: e.modelo || e.desc, s: e.serie, pro: e.esEquipoCliente ? 1 : '' });
+    var k = o.componente; if(k && k.codigo) return limpio({ id: o.equipoId, c: k.codigo, ti: k.tipo, m: k.marca, mo: k.modelo || k.desc, s: k.serie });   /* (2026-12-19) cargador o batería: sus datos guardados en la orden */
     var c = o.clienteSerie || [o.clienteMarca, o.clienteModelo].filter(Boolean).join(' '); return c ? limpio({ c: c, m: o.clienteMarca, mo: o.clienteModelo, s: o.clienteSerie, pro: 1 }) : null;
   }
   function limpio(o){ Object.keys(o).forEach(function(k){ if(o[k] == null || o[k] === '') delete o[k]; else if(typeof o[k] !== 'object') o[k] = typeof o[k] === 'number' ? o[k] : String(o[k]); }); return o; }
