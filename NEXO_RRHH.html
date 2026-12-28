@@ -54,7 +54,7 @@
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='a750379f539b';
+  var APP_VERSION='65a6518abb39';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -467,7 +467,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       + '<div>' + (e.activo === false ? '<span class="tag r">Dado de baja el ' + fmt(e.fechaBaja) + '</span>' : '<span class="tag v">Activo</span>')
       + otras.map(function(o){ return '<span class="tag" style="cursor:pointer" data-a="abrir" data-r="' + o.raiz + '" data-id="' + esc(o.e.id) + '">↗ También en ' + nomEmp(o.raiz) + (o.e.activo === false ? ' (baja)' : '') + '</span>'; }).join('') + '</div></div></div>'
       + '<div class="acc"><button class="bt bp" data-a="editar">✏️ Editar ficha</button><button class="bt" data-a="foto">📷 Foto</button><button class="bt" data-a="salario">💵 Salario</button><button class="bt" data-a="constancia">📄 Constancias</button><button class="bt" data-a="incap">🩺 Incapacidad</button>'
-      + (e.activo === false ? '<button class="bt bv" data-a="reingreso">↩️ Reingreso</button>' : '<button class="bt" data-a="otra">➕ Agregar en otra empresa</button><button class="bt br" data-a="salida">🚪 Registrar salida</button>') + '</div></div>';
+      + (e.activo === false ? '<button class="bt bv" data-a="reingreso">↩️ Reingreso</button><button class="bt" data-a="salida-fecha">✏️ Fecha de salida</button>' : '<button class="bt" data-a="otra">➕ Agregar en otra empresa</button><button class="bt br" data-a="salida">🚪 Registrar salida</button>') + '</div></div>';
     h += '<div class="card"><h3 style="margin-top:0">Datos personales</h3><div class="kv">'
       + kv('Identidad', esc(e.identidad)) + kv('Fecha de nacimiento', e.fechaNacimiento ? fmt(e.fechaNacimiento) + ' (' + aniosEntre(aF(e.fechaNacimiento), new Date()) + ' años)' : '') + kv('Estado civil', esc(e.estadoCivil)) + kv('Hijos', e.hijos === 'si' ? 'Sí' : e.hijos === 'no' ? 'No' : '')
       + kv('Teléfono', e.telefono ? '<a href="tel:' + soloDig(e.telefono) + '">' + esc(e.telefono) + '</a>' : '') + kv('Correo', e.correo ? '<a href="mailto:' + esc(e.correo) + '">' + esc(e.correo) + '</a>' : '') + kv('Dirección / ubicación', esc(e.direccion)) + kv('Municipio', esc(e.municipio || ''))
@@ -876,6 +876,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var ing = ingresoDe(raiz, e);
     ventana('🚪 Registrar salida de ' + esc(e.nombreCompleto), '<div class="sub" style="margin-top:6px">' + nomEmp(raiz) + ' · ingreso ' + fmt(ing) + ' · ' + esc(e.cargo || '') + ' · ' + esc(e.departamento || '') + '</div>'
       + '<div class="g2"><div><label>Fecha de salida *</label><input id="x-f" type="date" value="' + hoy() + '"></div><div><label>Motivo *</label><select id="x-m">' + opts(MOTIVOS_SALIDA, '', '— Elegir —') + '</select></div></div>'
+      + '<div class="sub" id="x-marca" style="margin-top:4px"></div>'   // (2026-12-28, Miguel) su última marca del marcaje
       + '<label>Detalle del motivo</label><input id="x-d" placeholder="Ej: renuncia inmediata, renuncia con preaviso de 1 mes, acuerdo mutuo">'
       + '<div class="g2"><div><label>¿Se registró finiquito?</label><select id="x-fi"><option value="no">No</option><option value="si">Sí (súbelo al expediente como «Finiquito»)</option></select></div><div><label>¿Es recontratable?</label><select id="x-r"><option value="">—</option><option value="si">Sí</option><option value="no">No</option></select></div></div>'
       + '<label>Comentarios</label><textarea id="x-c" rows="2" placeholder="Ej: diferencia entre el ingreso real y el ingreso liquidado"></textarea>', function(w){
@@ -891,6 +892,38 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       db().ref().update(cambios).then(function(){ w.remove(); aviso('Salida registrada ✓');
         if(confirm('¿Generar ahora la constancia de finalización de relación laboral de ' + e.nombreCompleto + '?')) setTimeout(function(){ var e2 = D[raiz].empleados[e.id] || reg; formConstancia(raiz, e2, 'finalizacion'); }, 600); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
     }, '🚪 Registrar salida');
+    ultimaMarca(raiz, e).then(function(m){ var x = document.getElementById('x-marca'); if(x) x.innerHTML = textoMarca(m); });   // (2026-12-28, Miguel)
+  }
+  // (2026-12-28, Miguel) última marca del marcaje (ayuda para la fecha de salida): desde su ingreso, a lo más 60 días atrás. Sin permiso o sin señal: no se muestra nada.
+  function ultimaMarca(raiz, e){
+    if(!db()) return Promise.resolve(undefined);
+    var ing = aF(ingresoDe(raiz, e)), t0 = Math.max(ing ? ing.getTime() : 0, Date.now() - 60 * 864e5);
+    var q = function(n){ return db().ref('marcaje/' + n).orderByChild('ts').startAt(t0).once('value').then(function(s){ return s.val() || {}; }, function(){ return null; }); };
+    return Promise.all([q('marcas'), q('manuales')]).then(function(r){ if(!r[0] && !r[1]) return undefined; var u = null;
+      [r[0] || {}, r[1] || {}].forEach(function(V, j){ Object.keys(V).forEach(function(k){ var m = V[k]; if(!m || m.emp !== e.id || (m.empresa && m.empresa !== raiz) || (j === 1 && m.anulada) || (m.corr && m.corr.accion === 'eliminar')) return;
+        if(m.corr && m.corr.accion === 'cambiar' && m.corr.tipo) m = Object.assign({}, m, { tipo: m.corr.tipo }); if(!u || +m.ts > +u.ts) u = m; }); });
+      return u; });
+  }
+  function textoMarca(m){ if(m === undefined) return ''; if(!m) return '🕒 No tiene marcas en el marcaje en los últimos 60 días. La planilla le paga hasta la fecha de salida, incluida.';
+    var d = new Date(+m.ts), h = d.getHours();
+    return '🕒 Su última marca en el marcaje: <b>' + fmt(iso(d)) + ', ' + ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.') + '</b> (' + (m.tipo === 'salida' ? 'salida' : 'entrada') + '). La planilla le paga hasta la fecha de salida, incluida.'; }
+  // (2026-12-28, Miguel) corregir la fecha de salida de una baja ya registrada (p. ej. abandono: el último día que trabajó, no el día en que se registró)
+  function corregirSalida(raiz, e){
+    var f0 = String((e.salida && e.salida.fecha) || e.fechaBaja || '').slice(0, 10);
+    ventana('✏️ Fecha de salida de ' + esc(e.nombreCompleto), '<div class="sub" style="margin-top:6px">' + nomEmp(raiz) + ' · ingreso ' + fmt(ingresoDe(raiz, e)) + ' · salida registrada ' + fmt(f0) + '</div>'
+      + '<label>Fecha de salida (último día trabajado)</label><input id="xs-f" type="date" value="' + esc(f0) + '">'
+      + '<div class="sub" id="xs-marca" style="margin-top:6px">Buscando su última marca en el marcaje…</div>'
+      + '<div class="sub" style="margin-top:6px">En una planilla abierta, después usa «🔄 Actualizar datos de fichas» para ajustar sus días. Las planillas cerradas no cambian.</div>', function(w){
+      var f = v(w, 'xs-f'); if(!aF(f)){ alert('Escribe la fecha de salida.'); return; }
+      var ing = String(ingresoDe(raiz, e) || '').slice(0, 10); if(ing && f < ing){ alert('La fecha de salida no puede ser antes del ingreso (' + fmt(ing) + ').'); return; }
+      if(f === f0){ w.remove(); return; }
+      var b = 'rrhh/' + raiz + '/empleados/' + e.id + '/', cambios = {};
+      cambios[b + 'fechaBaja'] = f; if(e.salida) cambios[b + 'salida/fecha'] = f; cambios[b + 'actualizado'] = Date.now();
+      cambios[b + 'historial/' + nuevoId('h_')] = { fecha: f, texto: '✏️ Fecha de salida corregida: ' + fmt(f0) + ' → <b>' + fmt(f) + '</b>' };
+      var col = colDe(raiz, e); if(col && col.activo === false) cambios['rrhh/' + raiz + '/colaboradores/' + col.id + '/fechaBaja'] = f;
+      db().ref().update(cambios).then(function(){ w.remove(); aviso('Fecha de salida guardada ✓'); }).catch(function(er){ aviso('No se guardó: ' + er.message, true); });
+    }, '💾 Guardar');
+    ultimaMarca(raiz, e).then(function(m){ var x = document.getElementById('xs-marca'); if(x) x.innerHTML = m === undefined ? '' : textoMarca(m); });
   }
   function reingreso(raiz, e){
     ventana('↩️ Reingreso de ' + esc(e.nombreCompleto), '<div class="sub" style="margin-top:6px">Se reactiva la misma ficha en ' + nomEmp(raiz) + ' y se conserva su historial. Puedes cambiar el código si se le asignó uno nuevo.</div>'
@@ -1614,7 +1647,18 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     return x && D[x] && x !== plEmpresa(rf, e) && /^\d{4}-\d{2}-[12]$/.test(String(per || '')) && (!d || String(per) >= String(d)) ? x : ''; }
   function qCorta(per){ var a = String(per || '').split('-'); return a.length === 3 ? (a[2] === '2' ? '16 al fin de ' : '1 al 15 de ') + MESES[+a[1] - 1] + ' ' + a[0] : 'siempre'; }
   // Respeta la base de 30 días de NEXO y cuenta el día de ingreso.
+  // (2026-12-28, Miguel) y también el día de SALIDA: quien sale dentro de la quincena (renuncia, despido, abandono…) se paga hasta la «Fecha de salida»
+  // de su baja, incluida; no la quincena completa. RRHH la corrige al último día trabajado con «✏️ Fecha de salida» en la ficha.
+  // El cambio de empresa sigue como antes (sale de esa planilla).
+  function salidaDe(e){ if(!e || e.activo !== false) return ''; var s = e.salida || {}; if(s.motivo === 'Cambio de empresa') return '';
+    var f = String(s.fecha || e.fechaBaja || '').slice(0, 10), d = aF(f); return d && iso(d) === f ? f : ''; }
   function corteIngreso(rf, e, rq){
+    var c = corteSoloIngreso(rf, e, rq), sal = salidaDe(e);
+    if(!sal || !c.dias || sal >= c.rango.fin) return c;
+    if(sal < c.rango.ini) return { dias: 0, rango: rq, salida: sal };
+    return { dias: dias360(c.rango.ini, sal), rango: { ini: c.rango.ini, fin: sal }, salida: sal };
+  }
+  function corteSoloIngreso(rf, e, rq){
     var ingreso = String(ingresoDe(rf, e) || '').slice(0, 10), fecha = aF(ingreso);
     if(!fecha || iso(fecha) !== ingreso || ingreso <= rq.ini) return { dias: 15, rango: rq };
     if(ingreso > rq.fin) return { dias: 0, rango: rq };
@@ -1622,7 +1666,9 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
   }
   // personal de la quincena «per» de «r»: el de su planilla + los que solo cobran ahí la comisión (com: true)
   function personalQuincena(r, per){ var rq = rangoQuincena({ periodo: per });
-    var out = personalPlanilla(r).filter(function(x){ return corteIngreso(x.rf, x.e, rq).dias > 0; }); EMPRESAS.forEach(function(E){ lista(D[E.raiz].empleados).forEach(function(e){ if(e.activo !== false && comQ(E.raiz, e, per) === r) out.push({ rf: E.raiz, e: e, com: true }); }); }); return out; }
+    var out = personalPlanilla(r).filter(function(x){ return corteIngreso(x.rf, x.e, rq).dias > 0; });
+    EMPRESAS.forEach(function(E){ lista(D[E.raiz].empleados).forEach(function(e){ if(salidaDe(e) && plEmpresa(E.raiz, e) === r && corteIngreso(E.raiz, e, rq).dias > 0) out.push({ rf: E.raiz, e: e }); }); });   // (2026-12-28, Miguel) salió dentro de la quincena
+    EMPRESAS.forEach(function(E){ lista(D[E.raiz].empleados).forEach(function(e){ if(e.activo !== false && comQ(E.raiz, e, per) === r) out.push({ rf: E.raiz, e: e, com: true }); }); }); return out; }
   function filaComision(raiz, e, rf){ var f = filaDe(raiz, e, rf); f.salario = 0; f.ordinario = 0; f.dias = 0; f.ihss = 0; f.soloComision = true; return f; }
   // fila a la que NO se le cargan horas extras automáticas: la de solo comisión y la de salario de quien tiene la excepción en esa quincena
   function heFuera(raiz, p, f){ if(!f) return false; if(f.soloComision) return true; var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados && D[rf].empleados[f.empId]; return !!(e && comQ(rf, e, p && p.periodo)); }
@@ -1645,7 +1691,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     var w = ventana('💵 Nueva planilla', '<label>Tipo</label><select id="pl-tipo"><option value="q">Quincena</option><option value="D13">Décimo tercer mes (diciembre)</option><option value="D14">Décimo cuarto mes (junio)</option></select><label>Empresa</label><select id="pl-r">' + EMPRESAS.map(function(E){ return '<option value="' + E.raiz + '"' + (E.raiz === raiz ? ' selected' : '') + '>' + E.nombre + '</option>'; }).join('') + '</select>'
       + '<div id="pl-anio" style="display:none"><label>Año</label><input id="pl-y" type="number" value="' + hoyD.getFullYear() + '"><div class="sub" style="margin-top:4px" id="pl-rg"></div></div>'
       + '<div class="g2" id="pl-qq"><div><label>Mes</label><input id="pl-m" type="month" value="' + hoyD.getFullYear() + '-' + String(hoyD.getMonth() + 1).padStart(2, '0') + '"></div><div><label>Quincena</label><select id="pl-q"><option value="1"' + (q === 1 ? ' selected' : '') + '>Del 1 al 15</option><option value="2"' + (q === 2 ? ' selected' : '') + '>Del 16 al fin de mes</option></select></div></div>'
-      + '<div class="sub" style="margin-top:8px">Se llena con el personal activo de la empresa: el ordinario se calcula desde la fecha de ingreso cuando esta cae dentro de la quincena. Lo demás (horas extra, comisiones, ISR, línea, etc.) se escribe en la tabla.</div>', function(w){
+      + '<div class="sub" style="margin-top:8px">Se llena con el personal activo de la empresa: el ordinario se calcula desde la fecha de ingreso y hasta la fecha de salida cuando caen dentro de la quincena (quien salió en la quincena también entra, solo con sus días). Lo demás (horas extra, comisiones, ISR, línea, etc.) se escribe en la tabla.</div>', function(w){
       var r = v(w, 'pl-r'), m = v(w, 'pl-m'), qq = v(w, 'pl-q'), tipo = v(w, 'pl-tipo'), y = parseInt(v(w, 'pl-y'), 10);
       if(tipo !== 'q' && !(y > 2000)){ alert('Escribe el año.'); return; }
       if(tipo === 'q' && !/^\d{4}-\d{2}$/.test(m)){ alert('Elige el mes.'); return; }
@@ -1771,17 +1817,20 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
       if(p.estado === 'cerrada') return;
       var rq = !esDecimo(p) && !p.historica ? rangoQuincena(p) : null;
       function ingresoPosterior(f, rf, e){ return !!(rq && !f.soloComision && e && corteIngreso(rf, e, rq).dias === 0); }
+      function bajaQuePaga(f, rf, e){ return !!(rq && !f.soloComision && e && salidaDe(e) && corteIngreso(rf, e, rq).dias > 0); }   // (2026-12-28, Miguel) salió dentro de la quincena: se queda con sus días
       var filasP = p.filas || {}, base = { dias: 1, ordinario: 1, ihss: 1, decimo: 1, salario: 1, salarioPromedio: 1, comisiones: 1, comisionesQ: 1, bonos: 1, bonosQ: 1 };
       var faltan = p.historica ? [] : (esDecimo(p) ? personalDecimo(raiz) : personalQuincena(raiz, p.periodo)).filter(function(x){ return !filasP[x.e.id]; });
-      var sobran = p.historica ? [] : lista(filasP).filter(function(f){ var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados[f.empId]; return !e || e.activo === false || ingresoPosterior(f, rf, e) || (plEmpresa(rf, e) !== raiz && !(esDecimo(p) && comAparte(rf, e) === raiz) && !(f.soloComision && comQ(rf, e, p.periodo) === raiz)); });
+      var sobran = p.historica ? [] : lista(filasP).filter(function(f){ var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados[f.empId]; return !e || (e.activo === false && !bajaQuePaga(f, rf, e)) || ingresoPosterior(f, rf, e) || (plEmpresa(rf, e) !== raiz && !(esDecimo(p) && comAparte(rf, e) === raiz) && !(f.soloComision && comQ(rf, e, p.periodo) === raiz)); });
       var conMontos = function(f){ return Object.keys(f).some(function(k){ return typeof f[k] === 'number' && f[k] !== 0 && !base[k] && !/^h(25|50|75|100)$/.test(k); }) || !!f.comentario; };
       var motivo = function(f){ var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados[f.empId]; return !e ? 'ya no existe la ficha' : e.activo === false ? 'dado de baja' : ingresoPosterior(f, rf, e) ? 'ingresó después de esta quincena' : f.soloComision ? 'su comisión ya no se paga en ' + nomEmp(raiz) : 'en RRHH es de ' + nomEmp(plEmpresa(rf, e)); };
+      var recortes = rq ? lista(filasP).filter(function(f){ if(f.soloComision || sobran.indexOf(f) >= 0) return false; var rf = f.raizFicha || raiz, e = D[rf] && D[rf].empleados[f.empId], c = e && corteIngreso(rf, e, rq); return !!c && c.dias > 0 && c.dias < 15 && (parseFloat(f.dias) || 0) > c.dias; }) : [];   // (2026-12-28, Miguel)
       var ihssMano = lista(filasP).filter(function(f){ return f.ihssManual; }).map(function(f){ return f.nombre; });
-      var cuerpoR = '<div class="sub" style="margin-top:6px;color:#1d2433">Trae de las fichas nombre, código, departamento, cuenta y salario; recalcula el IHSS' + (esDecimo(p) ? ' y el décimo' : ' y ajusta los días pagados de los nuevos ingresos. Si cambió el salario, recalcula el ordinario y las horas extra del Excel') + '. Los demás montos escritos no cambian.</div>'
+      var cuerpoR = '<div class="sub" style="margin-top:6px;color:#1d2433">Trae de las fichas nombre, código, departamento, cuenta y salario; recalcula el IHSS' + (esDecimo(p) ? ' y el décimo' : ' y ajusta los días pagados de los nuevos ingresos y de quienes salieron en la quincena. Si cambió el salario, recalcula el ordinario y las horas extra del Excel') + '. Los demás montos escritos no cambian.</div>'
         + (ihssMano.length ? '<div class="sub" style="margin-top:6px;color:#1d2433">✋ IHSS escrito a mano, no se cambia: ' + ihssMano.map(esc).join(', ') + '</div>' : '')
         + (faltan.length ? '<h4>➕ Se agregan (' + faltan.length + ')</h4>' + faltan.map(function(x){ return '<div class="sub" style="color:#1d2433">• ' + esc(x.e.nombreCompleto) + (x.rf !== raiz ? ' <span style="color:#7a8394">(ficha en ' + nomEmp(x.rf) + (x.com ? ' · solo comisión' : '') + ')</span>' : '') + '</div>'; }).join('') : '')
         + (sobran.length ? '<h4>➖ Se quitan (' + sobran.length + ')</h4>' + sobran.map(function(f){ return '<div class="sub" style="color:#1d2433">• ' + esc(f.nombre) + ' — ' + esc(motivo(f)) + (conMontos(f) ? ' <b style="color:#b42318">(tiene montos o comentario escritos: se pierden en esta planilla)</b>' : '') + '</div>'; }).join('') : '')
-        + (!faltan.length && !sobran.length ? '<div class="sub" style="margin-top:8px">El personal de la planilla ya coincide con las fichas.</div>' : '');
+        + (recortes.length ? '<h4>✂️ Se ajustan los días (' + recortes.length + ')</h4>' + recortes.map(function(f){ var rf = f.raizFicha || raiz, c = corteIngreso(rf, D[rf].empleados[f.empId], rq); return '<div class="sub" style="color:#1d2433">• ' + esc(f.nombre) + ' — ' + (c.salida ? 'salió el ' + fmt(c.salida) : 'entró el ' + fmt(c.rango.ini)) + ': ' + (parseFloat(f.dias) || 0) + ' → <b>' + c.dias + ' días</b></div>'; }).join('') : '')   // (2026-12-28, Miguel)
+        + (!faltan.length && !sobran.length && !recortes.length ? '<div class="sub" style="margin-top:8px">El personal de la planilla ya coincide con las fichas.</div>' : '');
       ventana('🔄 Actualizar datos de fichas', cuerpoR, function(w){
         var up2 = {};
         lista(filasP).forEach(function(f){ if(sobran.indexOf(f) >= 0) return; var rf = f.raizFicha || raiz, e = D[rf].empleados[f.empId]; if(!e) return; var nf = f.soloComision ? filaComision(raiz, e, rf) : filaDe(raiz, e, rf); up2['filas/' + f.empId + '/raizFicha'] = rf;
@@ -3260,6 +3309,7 @@ const _LOGO_MONTASA_B64 = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAArwAAAD
     if(a === 'constancia') return formConstancia(f.raiz, e);
     if(a === 'salida') return formSalida(f.raiz, e);
     if(a === 'reingreso') return reingreso(f.raiz, e);
+    if(a === 'salida-fecha') return corregirSalida(f.raiz, e);   // (2026-12-28, Miguel)
     if(a === 'otra') return otraEmpresa(f.raiz, e);
     if(a === 'incap') return formIncapacidad(f.raiz, e);
     if(a === 'hist-ed' || a === 'hist-an'){ var hk = t.getAttribute('data-k').split('|'); return hk[0] === 'hs' ? (a === 'hist-ed' ? corregirSalario(f.raiz, e, hk[1]) : anularSalario(f.raiz, e, hk[1])) : (a === 'hist-ed' ? corregirNota(f.raiz, e, hk[1]) : anularNota(f.raiz, e, hk[1])); }
