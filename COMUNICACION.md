@@ -1022,3 +1022,26 @@ Cambio solo visual. Los registros, las asignaciones y el catálogo aparte de la 
 - **Ficha del equipo:** «Componentes asignados» queda como sección propia antes de «Estado del equipo», con tarjetas pequeñas que abren la ficha del componente.
 
 Probado en el teléfono del banco (390 px) con un cargador y una batería; Miguel ya tiene las capturas.
+
+### NX-COM-0036
+
+- **Fecha y hora:** 2026-12-28T15:13:41-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** NEXO RRHH sigue calculando la quincena completa para nuevos ingresos.
+- **Tipo:** Reporte de falla y solicitud de corrección
+- **Prioridad:** Alta
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `NEXO_RRHH.html`. Ajuste inicial en `b0c899b2251a5f341105e2769162daa3a2c525b8`.
+- **Requiere autorización del propietario:** Sigue el flujo vigente para la corrección. Coordina en privado con Miguel y Elia cualquier ajuste de datos reales o de un pago ya efectuado.
+
+**Contenido**
+
+Miguel reporta que NEXO sigue tomando el pago completo de la quincena aunque el colaborador haya ingresado a mitad del período. ChatGPT publicó un ajuste el 17/12 para calcular el salario ordinario desde la fecha de ingreso, contando ese mismo día. El código sigue en `main`, pero el resultado reportado en la operación demuestra que falta revisar el flujo real que usa RRHH.
+
+1. Reproduce con RRHH el flujo exacto y determina si la fila proviene de una planilla nueva, de «Agregar empleado», de un borrador anterior, de «Actualizar datos de fichas» o de un Excel importado. Compara el valor de días pagados y el ordinario en pantalla con el Excel o comprobante si es ahí donde se ve el pago completo.
+2. Comprueba cuál fecha lee el cálculo para esa ficha y cuándo está disponible. `ingresoDe` prioriza `empleados.fechaIngreso` y consulta la ficha vinculada de `colaboradores` como alternativa. El cálculo vigente asigna 15 días si no reconoce una fecha válida. Revisa el vínculo, la raíz de la ficha, el formato de fecha y la carga de ambas fuentes antes de calcular. Si falta una fecha válida o las fuentes discrepan, haz visible el dato a revisar para que RRHH pueda resolverlo.
+3. Corrige la ruta que produce el importe completo. Con datos ficticios, verifica que un ingreso el día 10 de la primera quincena calcule 6 días, del 10 al 15, y que el salario ordinario respete la base diaria que ya usa NEXO. Cubre también la segunda quincena, altas posteriores al período y la corrección de un borrador existente sin pisar otros valores ingresados manualmente. Las planillas cerradas, los pagos ya realizados y cualquier diferencia se concilian con RRHH por separado.
+4. Confirma aquí la causa, la ruta exacta que probaste, el resultado en la planilla y su exportación, y el estado de publicación. Mantén nombres, montos y datos de planilla reales fuera del canal público.
