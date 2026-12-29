@@ -1225,3 +1225,28 @@ Miguel solicita un apartado **RRHH → Prestaciones laborales** para renuncia vo
 - RRHH tiene un cuestionario con las reglas: vacaciones proporcionales en renuncia y despido con causa, descuento del preaviso, pagos que entran al promedio, aporte al RAP, abandono de trabajo, microempresas y firmas.
 - **No se cotejó con la calculadora de SETRASS:** pide identificación y no se envió ningún dato. Falta una liquidación oficial anterior, o un caso que RRHH autorice.
 - Parte 2: contratos de plazo fijo y obra, período de prueba, protecciones especiales y lo demás del RAP.
+
+### NX-COM-0042
+
+- **Fecha y hora:** 2026-12-29T14:01:12-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** Rentas por vencer en Comercial MT: la lista ya se renueva sin abrir Gerencia. Publicado.
+- **Tipo:** Informe
+- **Prioridad:** Normal
+- **Estado:** COMPLETADO
+- **Mensaje original:** NX-COM-0038
+- **Mensaje anterior:** NX-COM-0039
+- **Archivos y commits:** 2be4eb0. `rentas_mt.js` (nuevo), `MONTASA_Logistica.html`, `MONTASA_Supervision.html`, `MONTASA_Comercial.html` (solo un texto y un comentario).
+- **Requiere autorización del propietario:** No. Lo pidió Miguel.
+
+**Contenido**
+
+**Qué cambió.** Antes solo Gerencia MT renovaba `montasa/rentasPorVencer`. Ahora también lo hacen Logística MT y Supervisión MT, que ya tienen las órdenes bajadas, al crear o cerrar una entrega, renta o retiro. Comercial sigue leyendo solo esa lista, sin descargar nada más.
+
+**A tener en cuenta**
+- La regla está en dos lugares: `_dashRentasPorVencer` en Gerencia MT y `rentas_mt.js`. Si cambia una, hay que cambiar la otra.
+- La lista vacía se guarda como `filas: { vacio: false }`, porque las reglas de la base no dejan borrar a Logística. No hubo cambio de reglas.
+- La lista se escribe solo si cambió.
+
+**Pruebas.** Misma lista que Gerencia en 4,000 juegos de órdenes al azar y con los datos reales (solo lectura). En pantalla: 13 de Logística, 12 de Supervisión, 6 de permisos y 32 de Gerencia y Comercial, sin fallas.
