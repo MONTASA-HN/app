@@ -314,7 +314,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='c31d2308a5ca';
+  var APP_VERSION='9fa0b59c7daf';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -18898,14 +18898,15 @@ async function _mantCompartirAviso(equipoId){
   function num(c){ return parseInt(String(c || '').split('-').pop(), 10); }
   function esc(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
   function f2(d){ return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
-  window._dashRentasPorVencer = function(){
+  // (2026-12-29, Miguel; NX-COM-0038) sinLim = sin el corte de 15 días (para la copia que lee Comercial MT); sin argumento, igual que antes
+  window._dashRentasPorVencer = function(sinLim){
     var L = (DB.logistica || []).filter(Boolean), hoy = new Date(); hoy.setHours(0, 0, 0, 0);
     var lim = new Date(hoy); lim.setDate(lim.getDate() + 15);
     var out = [];
     L.forEach(function(o){
       if(['entrega', 'renta'].indexOf(o.tipoLogistica) < 0 || !o.cerrado || o.estado === 'Cancelado') return;
       var dias = parseInt(o.diasRenta) || 0, ini = fl(o.inicioRenta); if(!dias || !ini) return;
-      var v = new Date(ini); v.setDate(v.getDate() + dias); if(v > lim) return;
+      var v = new Date(ini); v.setDate(v.getDate() + dias); if(!sinLim && v > lim) return;
       var n = num(o.correlativo);
       var despues = L.filter(function(r){ return r.equipoId && r.equipoId === o.equipoId && r.estado !== 'Cancelado' && !isNaN(n) && num(r.correlativo) > n; });
       if(despues.some(function(r){ return r.tipoLogistica === 'retiro' && (r.cerrado || r.estado === 'Completado'); })) return;
@@ -18945,6 +18946,43 @@ async function _mantCompartirAviso(equipoId){
     try{ var c = document.getElementById('tablero-cont'); if(c){ var v = c.querySelector('.nx-dash-rentas'); if(v) v.remove(); var d = document.createElement('div'); d.className = 'nx-dash-rentas'; d.innerHTML = window._dashRentasHTML(); c.insertBefore(d, c.firstChild); } }catch(e){}
     return r;
   };
+})();
+
+// ══ COPIA DEL CUADRO DE RENTAS PARA COMERCIAL MT (2026-12-29, Miguel; NX-COM-0038) ══ «solo ocupo que copies la información de mi dashboard,
+// sin que descargue nada más»: Gerencia guarda en montasa/rentasPorVencer solo las filas de su cuadro (el mismo cálculo de arriba, sin el corte
+// de 15 días para que Comercial cuente los días con su propia fecha) y Comercial lee solo eso, sin bajar las órdenes de Logística.
+// Se escribe solo cuando el cuadro cambia (no al abrir ni cada día) y solo con los datos ya bajados de la base.
+(function(){
+  var RUTA = 'montasa/rentasPorVencer', base = null, vista = false, mio = null, llego = false, tm = null, sinPermiso = false;
+  function iso(d){ return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+  function canon(F){ return JSON.stringify((F || []).filter(Boolean).map(function(f){ return [f.eq, f.cli, f.ord, f.dr, f.tipo, f.vence, f.retP || '', !!f.rc]; })); }
+  function filas(){
+    return window._dashRentasPorVencer(true).map(function(r){
+      return { eq: String(r.eq ? r.eq.codigo : (r.o.equipoTxt || '—')),
+        cli: String(r.o.cliente || r.o.clienteOrden || r.o.clienteNombre || (r.eq && (r.eq.cliente || r.eq.ubicacion)) || '—'),
+        ord: String(r.o.correlativo || ''), dr: parseInt(r.o.diasRenta) || 0, tipo: r.o.tipoLogistica === 'renta' ? 'renta' : 'entrega',
+        vence: iso(r.vence), retP: r.retP ? String(r.retP.correlativo || '') : '', rc: !!r.o.retiroCancelado };
+    });
+  }
+  function publicar(){
+    tm = null;
+    if(sinPermiso || !llego || !vista || !window._fbDB || !window._fbReady || !window._equiposFBok || typeof window._dashRentasPorVencer !== 'function') return;
+    var F; try{ F = filas(); }catch(e){ return; }
+    var k = canon(F); if(k === mio) return;
+    mio = k; if(k === base) return;
+    window._fbDB.ref(RUTA).set({ filas: F, act: Date.now() }).catch(function(e){
+      if(/permission/i.test(String(e && (e.code || e.message)))) sinPermiso = true; else mio = null; });
+  }
+  function pronto(ms){ clearTimeout(tm); tm = setTimeout(publicar, ms || 2500); }
+  window._rentasCopiaPublicar = function(){ pronto(1); };
+  (function arrancar(){
+    if(!window._fbDB){ setTimeout(arrancar, 1000); return; }
+    window._fbDB.ref(RUTA).on('value', function(s){ var v = s.val(); vista = true; base = v ? canon(Array.isArray(v.filas) ? v.filas : Object.values(v.filas || {})) : null; pronto(); }, function(){});
+    window._fbDB.ref('montasa/logistica').on('value', function(){ llego = true; pronto(); }, function(){});
+    setInterval(function(){ pronto(1); }, 60000);
+  })();
+  var _rt = window.renderTableroGer;
+  if(typeof _rt === 'function') window.renderTableroGer = function(){ var r = _rt.apply(this, arguments); pronto(); return r; };
 })();
 
 // ══ BUSCADOR DE ÓRDENES DE TRABAJO (2026-11-17, pedido de Miguel) ══ Fecha de la orden (desde/hasta), cliente, equipo, serie y estado,

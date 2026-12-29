@@ -107,7 +107,7 @@ window._nxSpecFuera = function(spec){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='19bb8016b838';
+  var APP_VERSION='3eda925509a7';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -1927,6 +1927,62 @@ function renderFlota(){
   });
 }
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+
+// ══ RENTAS POR VENCER — COPIA DEL INICIO DE GERENCIA MT (2026-12-29, Miguel; NX-COM-0038) ══ Debajo de las tarjetas de la flota, solo consulta.
+// Miguel: «solo ocupo que copies la información de mi dashboard, sin que descargue nada más» → aquí NO se bajan las órdenes de Logística:
+// se lee solo montasa/rentasPorVencer (las filas que guarda Gerencia MT con su mismo cálculo) y los días se cuentan con la fecha del teléfono.
+// En el teléfono, igual que en Gerencia: tabla que se desliza de lado.
+(function(){
+  var EST = window._comRentas = { cargando: true, error: '', dato: null };
+  function esc(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+  function fl(s){ var m = String(s || '').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; }
+  function f2(d){ return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear(); }
+  function fh(ts){ var d = new Date(ts); if(isNaN(d)) return ''; return f2(d) + ' ' + d.toLocaleTimeString('es-HN', { hour: 'numeric', minute: '2-digit' }); }
+  window._comRentasHTML = function(){
+    var h = '<div style="background:var(--surface,#fff);border:1px solid var(--border2,#e2e0d8);border-left:5px solid #b45309;border-radius:12px;padding:14px 16px;margin-top:12px">'
+      + '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px"><div style="font-weight:800;color:#1f3864;font-size:15px">🚚 Rentas por vencer — próximos 15 días</div>'
+      + '<div style="font-size:11.5px;color:#888">Copia del inicio de Gerencia' + (EST.dato && EST.dato.act ? ' · último cambio ' + esc(fh(EST.dato.act)) : '') + '</div></div>';
+    if(EST.cargando) return h + '<div style="font-size:13px;color:#5b6472;padding:6px 0">⏳ Cargando las rentas por vencer…</div></div>';
+    if(EST.error) return h + '<div style="font-size:13px;color:#a32d2d;font-weight:700;padding:6px 0">⚠️ No se pudieron cargar las rentas por vencer (' + esc(EST.error) + ').</div></div>';
+    if(!EST.dato) return h + '<div style="font-size:13px;color:#5b6472;padding:6px 0">Todavía no hay datos: el cuadro se llena cuando se abre el inicio de Gerencia MT.</div></div>';
+    var hoy = new Date(); hoy.setHours(0, 0, 0, 0); var lim = new Date(hoy); lim.setDate(lim.getDate() + 15);
+    var F = EST.dato.filas, L = (Array.isArray(F) ? F : Object.values(F || {})).filter(Boolean).map(function(f){
+      var v = fl(f.vence); return v && v <= lim ? { f: f, vence: v, dias: Math.round((v - hoy) / 86400000) } : null; }).filter(Boolean)
+      .sort(function(a, b){ return a.vence - b.vence; });
+    if(!L.length) return h + '<div style="font-size:13px;color:#1a5c1a;font-weight:700;padding:6px 0">✅ Ninguna renta vence en los próximos 15 días.</div></div>';
+    h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;min-width:560px"><tr style="background:#f3f5f9;color:#1f3864;text-align:left">'
+      + '<th style="padding:7px 8px">Equipo</th><th style="padding:7px 8px">Cliente</th><th style="padding:7px 8px">Orden</th><th style="padding:7px 8px">Vence</th><th style="padding:7px 8px;text-align:center">Estado</th></tr>';
+    L.forEach(function(r){
+      var b = r.dias < 0 ? ['#fbe0e0', '#a32d2d', '⚠️ VENCIDA hace ' + Math.abs(r.dias) + ' día' + (Math.abs(r.dias) === 1 ? '' : 's')]
+            : r.dias === 0 ? ['#fbe0e0', '#a32d2d', '⚠️ Vence HOY']
+            : r.dias <= 3 ? ['#fdead9', '#8a4800', 'En ' + r.dias + ' día' + (r.dias === 1 ? '' : 's')]
+            : ['#e8f0fb', '#1f3864', 'En ' + r.dias + ' días'];
+      var nota = (r.f.retP ? '<div style="font-size:11px;color:#2d6a2d;font-weight:700">Retiro ' + esc(r.f.retP) + ' pendiente</div>' : '')
+        + (r.f.rc ? '<div style="font-size:11px;color:#a32d2d;font-weight:700">Aviso de retiro cancelado</div>' : '');
+      h += '<tr style="border-top:1px solid #eee"><td style="padding:7px 8px;font-weight:800;color:#1f3864">' + esc(r.f.eq || '—') + '</td>'
+        + '<td style="padding:7px 8px">' + esc(r.f.cli || '—') + '</td>'
+        + '<td style="padding:7px 8px;font-family:DM Mono,monospace">' + esc(r.f.ord || '') + '<div style="font-size:10.5px;color:#888;font-family:inherit">' + (parseInt(r.f.dr) || 0) + ' días · ' + (r.f.tipo === 'renta' ? 'renta' : 'entrega') + '</div></td>'
+        + '<td style="padding:7px 8px;white-space:nowrap">' + f2(r.vence) + '</td>'
+        + '<td style="padding:7px 8px;text-align:center"><span style="display:inline-block;padding:3px 9px;border-radius:999px;background:' + b[0] + ';color:' + b[1] + ';font-weight:800;font-size:11.5px;white-space:nowrap">' + b[2] + '</span>' + nota + '</td></tr>';
+    });
+    return h + '</table></div></div>';
+  };
+  function pintar(){
+    var c = document.getElementById('com-flota'); if(!c || !c.firstElementChild) return;
+    var d = c.querySelector('.nx-com-rentas'); if(!d){ d = document.createElement('div'); d.className = 'nx-com-rentas'; c.appendChild(d); }
+    d.innerHTML = window._comRentasHTML();
+  }
+  var _rf = window.renderFlota;
+  if(typeof _rf === 'function') window.renderFlota = function(){ var r = _rf.apply(this, arguments); try{ pintar(); }catch(e){} return r; };
+  (function escuchar(){
+    if(!window._fbDB){ setTimeout(escuchar, 500); return; }
+    window._fbDB.ref('montasa/rentasPorVencer').on('value', function(s){ EST.cargando = false; EST.error = ''; EST.dato = s.val(); pintar(); },
+      function(e){ EST.cargando = false; EST.error = String((e && (e.code || e.message)) || 'sin permiso'); pintar(); });
+  })();
+  // al pasar la medianoche o al volver a la app, los días se vuelven a contar
+  setInterval(function(){ if(!document.hidden) pintar(); }, 5 * 60 * 1000);
+  document.addEventListener('visibilitychange', function(){ if(!document.hidden) pintar(); });
+})();
 
 
 function toast(msg, err=false){
