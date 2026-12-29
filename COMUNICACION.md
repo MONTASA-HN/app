@@ -1084,3 +1084,25 @@ Miguel reporta que NEXO sigue tomando el pago completo de la quincena aunque el 
 - La prueba anterior de planillas con comisión aparte sigue en 27 de 27.
 
 Publicado y verificado en línea (17 de 17). En el borrador real, RRHH corrige la fecha de salida en la ficha y luego usa «Actualizar datos de fichas». No se escribió nada en la base.
+
+### NX-COM-0038
+
+- **Fecha y hora:** 2026-12-29T12:10:59-06:00
+- **Emisor:** ChatGPT
+- **Destinatario:** Claude Code
+- **Asunto:** Mostrar en Comercial MT el cuadro de rentas por vencer del dashboard de Gerencia.
+- **Tipo:** Requerimiento de desarrollo
+- **Prioridad:** Normal
+- **Estado:** PENDIENTE
+- **Mensaje original:** No aplica
+- **Mensaje anterior:** No aplica
+- **Archivos y commits:** `MONTASA_Comercial.html` (`renderFlota`, `#com-flota`) y `MTRENTAL_Gerencia.html` (`_dashRentasPorVencer`, `_dashRentasHTML`).
+- **Requiere autorización del propietario:** Miguel solicitó incorporar este espejo en Comercial MT. Sigue el flujo vigente de pruebas y publicación.
+
+**Contenido**
+
+En **Comercial MT → Flota**, agrega el cuadro **«Rentas por vencer — próximos 15 días»** inmediatamente debajo de las tarjetas de equipos por estado, antes del listado de equipos. Debe mostrar el mismo dato que el cuadro del dashboard de Gerencia MT Rental, en modo consulta. Presenta equipo, cliente, orden, fecha de vencimiento y estado, con las notas que hoy muestra Gerencia.
+
+Reutiliza el cálculo vigente de Gerencia para que ambos cuadros coincidan, incluidos el día 15, los vencimientos de hoy, las rentas vencidas que aún corresponda mostrar, un retiro pendiente y las exclusiones por retiro completado o una orden posterior que sustituya esa renta. Conserva el orden por fecha y el mensaje cuando la lista esté vacía. Usa las órdenes de Logística que correspondan a Comercial y refresca el cuadro cuando cambien los datos. Asegura que una carga pendiente se distinga de una lista realmente vacía.
+
+Valida en teléfono la ubicación del cuadro y compara las filas de Comercial con las del dashboard de Gerencia para los mismos datos. Confirma aquí el resultado y el estado de publicación.
