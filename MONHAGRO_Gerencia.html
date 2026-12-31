@@ -314,7 +314,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='a1afd4c860d4';
+  var APP_VERSION='d1728622c5ed';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -8774,6 +8774,8 @@ function equipoADisponible(equipoId){
 
 
 function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+// (2026-12-30) «Hoy» según el teléfono, como AAAA-MM-DD. toISOString() da la hora mundial: desde las 6 p. m. ya era la fecha de mañana.
+function _nxHoy(){ const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 
 // ══ GUARDADO RESILIENTE DE ÓRDENES DE MANTENIMIENTO (anti-pérdida) ══════════
 // Igual que el blindaje de logística: lee la lista remota, incorpora la orden
@@ -9109,7 +9111,7 @@ function _mantProgramarPreventivo(equipoId){
     // WhatsApp del primero en el mismo toque (si se abre después de guardar, el navegador lo puede bloquear)
     var primero = urls.filter(function(u){ return u.url; })[0];
     var ventana = primero ? window.open(primero.url, '_blank') : null;
-    var entry = { id: ordenId, correlativo: correlativo, equipoId: eq.id, servicio: mantTipo, fecha: new Date().toISOString().slice(0, 10), fechaInicio: '', fechaFin: '', horometro: '', tecnico: tecnicoNombre,   // (2026-11-24) nace con sus técnicos
+    var entry = { id: ordenId, correlativo: correlativo, equipoId: eq.id, servicio: mantTipo, fecha: _nxHoy(), fechaInicio: '', fechaFin: '', horometro: '', tecnico: tecnicoNombre,   // (2026-11-24) nace con sus técnicos
       notas: mantTipo, sugerencias: '', foto: '', estado: 'Pendiente', prioridad: 'Normal', completado: false,
       clienteNombre: cli ? (eq.clienteNombre || eq.cliente || '') : '', clienteMarca: cli ? (eq.marca || '') : '', clienteModelo: cli ? (eq.modelo || eq.desc || '') : '', clienteSerie: cli ? (eq.serie || '') : '',
       estadoEquipoAnterior: eq.estado || 'DISPONIBLE', ubicacion: ubicacion, ubicacionLink: link || eq.ubicacionLink || '', contactoCliente: '', clienteOrden: cliente, desdeAviso: true };
@@ -10412,7 +10414,7 @@ function guardarPreventivo(finalizar=false){
   }
   getFotoBase64('prev-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
-    if(finalizar){ entry.completado=true; entry.estado='Completado'; entry.fechaCompletado=new Date().toISOString().slice(0,10); }
+    if(finalizar){ entry.completado=true; entry.estado='Completado'; entry.fechaCompletado=_nxHoy(); }
     // Punto 1: si estamos EDITANDO una orden existente, conservar la firma original y
     // demás datos que no están en el formulario (correlativo, foto previa, viáticos,
     // kilometraje, etc.). La orden vuelve a "En proceso" sin volver a firmarse.
@@ -10441,7 +10443,7 @@ function guardarPreventivo(finalizar=false){
       try{
         entry.completado = true;
         entry.estado = 'Completado'; // antes quedaba «En proceso» (T19)
-        entry.fechaCompletado = new Date().toISOString().slice(0,10);
+        entry.fechaCompletado = _nxHoy();
         _lecturasMantAFicha(entry);   // lecturas a la ficha (T26)
         registrarOrdenCerrada(entry,'Preventivo');
         saveDB();
@@ -10510,7 +10512,7 @@ function completarPreventivo(id){
   })();
   p.completado = true;
   p.estado = 'Completado'; // antes quedaba «En proceso» (T19)
-  p.fechaCompletado = new Date().toISOString().slice(0,10);
+  p.fechaCompletado = _nxHoy();
   if(p.inicioTrabajo && !p.fechaInicio) p.fechaInicio = p.inicioTrabajo;
   if(p.finTrabajo && !p.fechaFin) p.fechaFin = p.finTrabajo;
   _lecturasMantAFicha(p);   // lecturas a la ficha (T26)
@@ -10767,7 +10769,7 @@ function guardarCorrectivo(finalizar=false){
   }
   getFotoBase64('corr-foto-input').then(foto=>{
     if(foto) entry.foto=foto;
-    if(finalizar){ entry.estado='Completado'; entry.fechaCierre=new Date().toISOString().slice(0,10); }
+    if(finalizar){ entry.estado='Completado'; entry.fechaCierre=_nxHoy(); }
     // Punto 1: si EDITAMOS una orden existente, conservar firma original, correlativo,
     // foto previa y datos fuera del formulario. Vuelve a "En proceso" sin re-firmar.
     if(window._editandoOrden && window._editandoOrden.tipo==='corr'){
@@ -10795,7 +10797,7 @@ function guardarCorrectivo(finalizar=false){
   if(finalizar){
       try{
         entry.estado = 'Completado';
-        entry.fechaCierre = new Date().toISOString().slice(0,10);
+        entry.fechaCierre = _nxHoy();
         _lecturasMantAFicha(entry);   // lecturas a la ficha (T26)
         registrarOrdenCerrada(entry,'Correctivo');
         saveDB();
@@ -10846,7 +10848,7 @@ function cerrarCorrectivo(id){
   _nxPreguntarDomingos(c);   // (2026-10-26) domingos trabajados
   c.firma = c.firma || getFirmaData(id);
   c.estado = 'Completado';
-  c.fechaCierre = new Date().toISOString().slice(0,10);
+  c.fechaCierre = _nxHoy();
   // Auto-generar vale de alimentación al cerrar
   (function(){
     var _o = c;
@@ -10883,7 +10885,7 @@ function registrarOrdenCerrada(orden, tipo){
   if(!DB.ordenesCerradas) DB.ordenesCerradas = [];
   const eq = _eqDeOrden(orden)||{};
   const eqLabel = eq.codigo ? eq.codigo+' – '+(eq.marca||'') : (orden.clienteNombre||'Equipo de cliente');
-  const hoy = new Date().toISOString().slice(0,10);
+  const hoy = _nxHoy();
   // Avoid duplicates
   if(DB.ordenesCerradas.find(o=>o.correlativo===orden.correlativo)) return;
   DB.ordenesCerradas.push({
@@ -11430,7 +11432,7 @@ async function enviarSolicitudWA(){
   const descRaw   = document.getElementById('sol-desc')?.value.trim()||'';
   if(tipo === 'soldadura'){ _spCrearDesdeSolicitud(false); return; }   // 2026-10-14
 
-  const fechaRevEval = document.getElementById('sol-fecha')?.value||new Date().toISOString().slice(0,10);
+  const fechaRevEval = document.getElementById('sol-fecha')?.value||_nxHoy();
   if(tipo === 'revision_fisica' || tipo === 'evaluacion'){
     const cbs = document.querySelectorAll('#sol-tecnicos-grid input[type=checkbox]:checked');
     if(!cbs.length){ toast('Selecciona al menos un técnico', true); return; }
@@ -11516,7 +11518,7 @@ if(tecNum) window.open('https://wa.me/'+tecNum.replace(/[^0-9]/g,'')+'?text='+en
   const ordenId     = uid();
   const _ubL        = _leerUbLinkForm(); // link de ubicación del cliente (opcional)
   const _ctc        = _leerContactoForm(); // contacto del cliente (opcional)
-  const fechaISO    = new Date().toISOString().slice(0,10);
+  const fechaISO    = _nxHoy();
   const ubicacion = document.getElementById('sol-ubicacion')?.value || 'plantel';
 
   // ── Equipo de cliente — procesar ANTES de buscar en flota ────────────────
@@ -11632,7 +11634,7 @@ async function copiarMensajeWA(){
     if(!descRaw){ toast('Falta: Descripción', true); return; }
     const tecs = Array.from(cbs).map(c=>c.dataset.nombre);
     const tecNombre = tecs.join(', ');
-    const fechaRevEval = document.getElementById('sol-fecha')?.value||new Date().toISOString().slice(0,10);
+    const fechaRevEval = document.getElementById('sol-fecha')?.value||_nxHoy();
     const _ubL = _leerUbLinkForm(); // link de ubicación (se captura antes de limpiar el formulario)
     const _ctc = _leerContactoForm();
     if(tipo === 'revision_fisica'){
@@ -11711,7 +11713,7 @@ navigator.clipboard.writeText(msg).catch(()=>{ const ta=document.createElement('
   const ordenId     = uid();
   const _ubL        = _leerUbLinkForm(); // link de ubicación del cliente (opcional)
   const _ctc        = _leerContactoForm(); // contacto del cliente (opcional)
-  const fechaISO    = new Date().toISOString().slice(0,10);
+  const fechaISO    = _nxHoy();
   const eq = DB.equipos.find(e => e.codigo.trim() === equipoTxt.trim());
   const equipoId = eq ? eq.id : '__cliente__';
   const estadoEquipoAnterior = eq ? (eq.estado || 'DISPONIBLE') : '';
@@ -16328,7 +16330,7 @@ function _spCrearDesdeSolicitud(copiar){
   var ubic = (document.getElementById('sol-ubicacion') || {}).value === 'plantel' ? 'plantel' : 'campo';
   var link = (typeof _leerUbLinkForm === 'function') ? _leerUbLinkForm() : '';
   var ctc = (typeof _leerContactoForm === 'function') ? _leerContactoForm() : '';
-  var fecha = (document.getElementById('sol-fecha') || {}).value || new Date().toISOString().slice(0, 10);
+  var fecha = (document.getElementById('sol-fecha') || {}).value || _nxHoy();
   var corr = _spSiguiente(), id = uid();
   var orden = { id: id, correlativo: corr, estado: 'Pendiente', descripcion: desc, equipoId: eqId, equipoTxt: eq ? _spEquipoTxt(eq) : '',
     tecnicos: tecs, tecnico: tecs.join(', '), ubicacion: ubic, ubicacionLink: link, contactoCliente: ctc, fecha: fecha, completado: false, creado: Date.now() };
@@ -17746,7 +17748,7 @@ function _rentaProgramarRetiro(id){
     var ventana = url ? window.open(url, '_blank') : null;
     var entry = { id: ordenId, correlativo: correlativo, equipoId: o.equipoId || '', equipoId2: o.equipoId2 || null, tipoLogistica: 'retiro',
       diasRenta: null, rentaIndefinida: null, vehiculoRentaId: null, inicioRenta: null, ubicacionLink: link, contactoCliente: o.contactoCliente || '',
-      ubicacionLog: 'fuera', descripcion: desc, operador: op.n || '', prioridad: 'Normal', fecha: new Date().toISOString().slice(0, 10), fechaInicio: '', fechaFin: '',
+      ubicacionLog: 'fuera', descripcion: desc, operador: op.n || '', prioridad: 'Normal', fecha: _nxHoy(), fechaInicio: '', fechaFin: '',
       tecnico: '', horometro: '', foto: '', firma: '', estado: 'Pendiente', cerrado: false, clienteNombre: o.clienteNombre || '', clienteMarca: '', clienteModelo: '', clienteSerie: '',
       retiroDeOrden: o.id };
     if(!DB.logistica) DB.logistica = [];
