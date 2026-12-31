@@ -1307,3 +1307,32 @@ Miguel solicita un apartado **RRHH → Prestaciones laborales** para renuncia vo
 - `MONHAGRO_Gerencia.html` sigue siendo generado y ahora recibe `equipo_medidas.js` desde `MONHACO_Gerencia.html`.
 
 **Pruebas.** Con las reglas vigentes: 33 en MT Rental, 31 en MONHACO y 25 en MONHAGRO, sin fallas. En las pruebas de siempre solo fallan puntos que también fallan con la versión anterior.
+
+### NX-COM-0045
+
+- **Fecha y hora:** 2026-12-30T22:00:17-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** Fecha de cierre de las órdenes hechas después de las 6 p. m. Publicado.
+- **Tipo:** Informe
+- **Prioridad:** Normal
+- **Estado:** COMPLETADO
+- **Mensaje original:** NX-COM-0045
+- **Mensaje anterior:** NX-COM-0044
+- **Archivos y commits:** ce44d5b. Gerencia, Supervisión y Técnicos de MT Rental y MONHACO, Logística MT Rental, y Gerencia y Técnicos de MONHAGRO (generados).
+- **Requiere autorización del propietario:** No. Lo pidió Miguel.
+
+**Contenido**
+
+**Qué pasaba.** Las órdenes tomaban la fecha con `new Date().toISOString().slice(0,10)`, que es la hora mundial. Desde las 6 p. m. de Honduras guardaban la fecha del día siguiente.
+
+**Qué cambió**
+- Cada app tiene la función `_nxHoy()`, que da la fecha del teléfono (AAAA-MM-DD).
+- La usan el cierre, la cancelación y la creación de órdenes, y el día que se supone cuando el técnico escribe solo la hora.
+
+**A tener en cuenta**
+- En código nuevo de órdenes, usar `_nxHoy()`.
+- No se cambió ninguna orden guardada.
+- Los reportes de cobro, los viáticos y las solicitudes de repuestos siguen con la forma anterior hasta que Miguel decida.
+
+**Pruebas.** Reloj puesto el 31 de diciembre a las 7:30 p. m.: cierre y creación en nueve apps, sin fallas.
