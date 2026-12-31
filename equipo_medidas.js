@@ -5,7 +5,9 @@
 //  · Ficha: «📐 Completar / Editar medidas» para los equipos ya creados, con el permiso de siempre (solo Gerencia).
 //  · Ficha: «✏️ Cambiar número» (Miguel, el mismo día: «la opción de cambiarle el número de equipo en caso que la numeración esté mal»).
 //    Las órdenes van ligadas por el id del equipo, no por su número: no se sueltan. Se corrige también el número escrito en sus solicitudes.
-// Usa los MISMOS campos que ya muestran la ficha y la imagen para compartir. Solo lo carga MONHAGRO (dev/crear_monhagro.js).
+// Usa los MISMOS campos que ya muestran la ficha y la imagen para compartir. Lo cargan las tres Gerencias (30/12, Miguel: «sí, ponlo también
+// en MT Rental y MONHACO»). Allí la lista de arranque solo rellena lo que la base no tiene, y solo si es el MISMO equipo (por id): antes la
+// lista tapaba lo corregido y, buscando por número, podía poner las medidas de otro.
 (function(){
   if(window._nxEqMed) return;
   var C = {
@@ -15,7 +17,7 @@
     alturaExtendida: ['⬆️ Altura extendida', 'Ej: 11.75 m'], alcanceHorizontal: ['↗️ Alcance horizontal', 'Ej: 6.10 m'],
     alturaReplegada: ['🔽 Altura replegada', 'Ej: 1.52 m'], cargaCanasta: ['👷 Carga en canasta', 'Ej: 250 kg'] };
   var P = { rentaHora: ['Renta por hora', 'Ej: 15'], rentaDia: ['Renta por día', 'Ej: 60'], rentaMes: ['Renta por mes', 'Ej: 850'], precioVenta: ['Precio de venta', 'Ej: 9500'] };
-  function clase(tipo, codigo){ return /^E-/.test(String(codigo || '')) || /elevadora|plataforma/i.test(tipo || '') ? 'elev' : /tractor/i.test(tipo || '') ? 'tractor' : 'mont'; }
+  function clase(tipo, codigo){ return /^E-/.test(String(codigo || '')) || /elevadora|plataforma/i.test(tipo || '') ? 'elev' : /tracto|cami[oó]n|tower/i.test(tipo || '') ? 'tractor' : 'mont'; }
   function campos(cl){ return cl === 'elev' ? ['capacidad', 'alturaExtendida', 'alcanceHorizontal', 'pesoBruto', 'anchoEq', 'largoEq', 'alturaReplegada', 'cargaCanasta', 'llantas']
     : cl === 'tractor' ? ['capacidad', 'pesoBruto', 'anchoEq', 'largoEq', 'alturaEq', 'llantas'] : ['capacidad', 'mastil', 'pesoBruto', 'anchoEq', 'largoEq', 'alturaEq', 'torre', 'horquillas', 'llantas']; }
   function esc(s){ return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;'); }
@@ -38,14 +40,16 @@
   function delForm(){ var o = leer(FORM, claseForm()); if(!o) return null; Object.keys(o).forEach(function(k){ if(o[k] === '') delete o[k]; }); return o; }
   function limpiarForm(){ [].forEach.call(document.querySelectorAll('#eqm-form input'), function(x){ x.value = ''; }); }
   // ── ficha del equipo ──
-  function aplica(e){ return !!e && !e.esVehiculo && !e.esEquipoCliente; }
+  function aplica(e){ return !!e && !e.esVehiculo && !e.esEquipoCliente && !e.esGenerico && !e.esComponente; }
+  // medidas que la ficha no pinta sola: la capacidad, y las de elevadora cuando su número no empieza con «E-»
+  function sueltas(e, L){ var pinta = campos(/^E-/.test(String(e.codigo || '')) ? 'elev' : 'mont'); return L.filter(function(k){ return e[k] && (k === 'capacidad' || pinta.indexOf(k) < 0); }); }
   function enFicha(id){
     ['eqm-ficha', 'eqm-num'].forEach(function(k){ var x = document.getElementById(k); if(x) x.remove(); });
     var e = (DB.equipos || []).find(function(x){ return x && x.id === id; }), sec = document.getElementById('det-specs-section'), gr = document.getElementById('det-specs-grid'); if(!aplica(e) || !sec || !gr) return;
     var L = campos(clase(e.tipo, e.codigo)), faltan = L.filter(function(k){ return !e[k]; }); if(sec.style.display === 'none') gr.innerHTML = '';   // sin medidas, abrirModal deja las del equipo anterior escondidas
     sec.style.display = 'block';
     var d = document.createElement('div'); d.id = 'eqm-ficha'; d.style.cssText = 'margin:0 0 12px';
-    d.innerHTML = (e.capacidad ? '<div style="font-size:13px;margin-bottom:8px">🏋️ Capacidad: <b>' + esc(e.capacidad) + '</b></div>' : '')
+    d.innerHTML = sueltas(e, L).map(function(k){ return '<div style="font-size:13px;margin-bottom:8px">' + C[k][0] + ': <b>' + esc(e[k]) + '</b></div>'; }).join('')
       + (faltan.length ? '<div style="font-size:12px;color:#8a4800;margin-bottom:8px">Falta: ' + faltan.map(function(k){ return C[k][0].replace(/^\S+\s/, ''); }).join(', ') + '.</div>' : '')
       + '<button type="button" class="btn btn-sm" style="width:100%">' + (faltan.length ? '📐 Completar medidas' : '📐 Editar medidas') + '</button>';
     d.querySelector('button').onclick = function(){ editar(id); };
@@ -56,21 +60,29 @@
     n.innerHTML = '<button type="button" style="border:1px solid rgba(255,255,255,.7);background:rgba(255,255,255,.18);color:inherit;border-radius:8px;padding:5px 10px;font:inherit;font-weight:700;cursor:pointer">✏️ Cambiar número</button>' + (e.codigoAnterior ? '<span style="opacity:.85;margin-left:8px">Antes: ' + esc(e.codigoAnterior) + '</span>' : '');
     n.querySelector('button').onclick = function(){ numero(id); }; t.parentNode.insertBefore(n, t.nextSibling); }
   function norm(x){ return String(x || '').trim().toUpperCase().replace(/\s+/g, ''); }
-  function conNumero(txt, viejo, nuevo){ var s = String(txt || ''); return s.toUpperCase().indexOf(viejo.toUpperCase()) === 0 && !/^[A-Z0-9]/i.test(s.slice(viejo.length)) ? nuevo + s.slice(viejo.length) : null; }   // «MT-01» o «MT-01 — marca», no «MT-010»
+  // el número suelto dentro del texto: «MT-01», «MT-01 – marca» o «E-05 + MT-01»; no «MT-010», «MT-01.1» ni «XMT-01»
+  function conNumero(txt, viejo, nuevo){ return String(txt).replace(new RegExp('(^|[^A-Z0-9.-])' + viejo.replace(/[^A-Z0-9]/gi, '\\$&') + '(?![A-Z0-9]|[.-][A-Z0-9])', 'gi'), function(m, a){ return a + nuevo; }); }
+  function ponerNumero(o, viejo, nuevo){ ['equipoTxt', 'equipo'].forEach(function(k){ if(typeof o[k] !== 'string' || !o[k]) return; var t = conNumero(o[k], viejo, nuevo); if(t !== o[k]) o[k] = t; }); }
+  // Las órdenes de este equipo (por su id) y, por el número de orden, su solicitud y su registro de cerradas: esos dos no siempre llevan el id
+  function textosDeOrdenes(id, viejo, nuevo){ var suyas = {};
+    ['solicitudes', 'logistica', 'preventivos', 'correctivos', 'revisiones', 'soldaduras'].forEach(function(c){ (DB[c] || []).forEach(function(o){ if(!o || (o.equipoId !== id && o.equipoId2 !== id)) return; if(o.id) suyas[o.id] = 1; if(o.correlativo) suyas[o.correlativo] = 1; ponerNumero(o, viejo, nuevo); }); });
+    ['solicitudes', 'ordenesCerradas'].forEach(function(c){ (DB[c] || []).forEach(function(o){ if(o && (suyas[o.id] || suyas[o.correlativo] || o.equipoId === id)) ponerNumero(o, viejo, nuevo); }); }); }
+  // MT le da servicio a equipos de MONHACO con una ficha ligada (equipoMH): su número también se pone al día
+  function espejoMT(id, viejo, nuevo){ return window._fbDB.ref('montasa/equipos').once('value').then(function(s){ var t = []; s.forEach(function(c){ var x = c.val(); if(x && x.equipoMH && x.equipoMH.id === id && x.codigo === viejo + ' (MH)') t.push(window._fbDB.ref('montasa/equipos/' + c.key).update({ codigo: nuevo + ' (MH)', 'equipoMH/codigo': nuevo })); }); return Promise.all(t); }).catch(function(x){ console.warn('número en MT', x); }); }
   function numero(id){
     var e = (DB.equipos || []).find(function(x){ return x && x.id === id; }); if(!aplica(e)) return; var viejo = String(e.codigo || '');
     if(!window._fbDB || !window._fbReady || !window._equiposFBok || !navigator.onLine){ alert('⚠️ SIN CONEXIÓN\n\nPara cambiar el número se necesita señal.'); return; }
     var nuevo = prompt('✏️ Número correcto para ' + viejo + ':', viejo); if(nuevo === null) return; nuevo = norm(nuevo);
     if(!nuevo){ alert('Falta el número.'); return; } if(nuevo === viejo){ toast('Es el mismo número'); return; }
-    if(!/^[A-Z0-9][A-Z0-9-]*$/.test(nuevo)){ alert('⚠️ Usa solo letras, números y guion. Ejemplo: MT-39'); return; }
+    if(!/^[A-Z0-9]+([.-][A-Z0-9]+)*$/.test(nuevo)){ alert('⚠️ Usa solo letras, números, guion o punto. Ejemplo: MT-39'); return; }
+    if(!String(e.serie || '').trim() && (DB.vendidos || []).some(function(v){ return v && !String(v.serie || '').trim() && norm(v.codigo) === nuevo; })){ alert('⚠️ ' + nuevo + ' está en VENDIDOS y ninguno de los dos tiene número de serie: se confundirían.\n\nPrimero escribe la serie de este equipo.'); return; }
     var raiz = _eqRaizApp(), usado = function(L){ return (L || []).some(function(x){ return x && x.id !== id && !x.esEquipoCliente && norm(x.codigo) === nuevo; }); }, ya = function(){ alert('⚠️ ' + nuevo + ' ya existe en la flota. Usa otro número.'); };
     if(usado(DB.equipos)) return ya();
     window._fbDB.ref(raiz + '/equipos').once('value').then(function(s){ var v = s.val() || {}; if(usado(Array.isArray(v) ? v : Object.keys(v).map(function(k){ return v[k]; }))) return ya();
       solicitarPINAccion(function(){
         var q = (DB.equipos || []).find(function(x){ return x && x.id === id; }); if(!q || q.codigo !== viejo){ alert('⚠️ La ficha cambió mientras tanto. Ábrela de nuevo.'); return; }
         q.codigo = nuevo; q.codigoAnterior = viejo;
-        ['solicitudes', 'logistica', 'preventivos', 'correctivos', 'revisiones', 'soldaduras', 'ordenesCerradas'].forEach(function(c){ (DB[c] || []).forEach(function(o){ if(!o || o.equipoId !== id || !o.equipoTxt) return; var t = conNumero(o.equipoTxt, viejo, nuevo); if(t !== null) o.equipoTxt = t; }); });
-        saveDB(); saveAllEquipos();
+        textosDeOrdenes(id, viejo, nuevo); saveDB(); saveAllEquipos(); if(raiz === 'monhaco') espejoMT(id, viejo, nuevo);
         try{ var a = window._nxAcceso || {}, r = a.registro || {}; window._fbDB.ref(raiz + '/_regFicha/' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)).set({ ts: Date.now(), equipo: nuevo, equipoId: id, cambios: { codigo: { antes: viejo, despues: nuevo } }, via: 'cambio de número',
           uid: a.uid || '', quien: ((r.nombre || '') + ' ' + (r.apellido || '')).trim(), rol: String(r.rol || '') }).catch(function(){}); }catch(x){}
         renderEquipos(); abrirModal(id); toast(viejo + ' ahora es ' + nuevo + ' ✓'); }, '✏️ Cambiar el número ' + viejo + ' por ' + nuevo, 'Ingresa tu PIN para cambiar el número');

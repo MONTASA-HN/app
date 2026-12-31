@@ -314,7 +314,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='15c72a1916a3';
+  var APP_VERSION='a1afd4c860d4';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -3858,22 +3858,22 @@ function loadDB(){
       DB = _nxSinHuecos(JSON.parse(d));   // (2026-10-31) sin huecos
       // Merge new specs into existing equipos without losing user data
       DB.equipos = DB.equipos.map(eq => {
-        const fresh = EQUIPOS_INICIALES.find(e => e.id === eq.id || e.serie === eq.serie || e.codigo === eq.codigo);
+        const fresh = EQUIPOS_INICIALES.find(e => e.id === eq.id);   // (2026-12-30) manda la base; la lista solo rellena lo que falta
         if(fresh){
           // Always merge specs from fresh data
           return {...eq,
-            mastil:           fresh.mastil          || eq.mastil,
-            pesoBruto:        fresh.pesoBruto        || eq.pesoBruto,
-            anchoEq:          fresh.anchoEq          || eq.anchoEq,
-            largoEq:          fresh.largoEq          || eq.largoEq,
-            alturaEq:         fresh.alturaEq         || eq.alturaEq,
-            torre:            fresh.torre            || eq.torre,
-            horquillas:       fresh.horquillas       || eq.horquillas,
-            llantas:          fresh.llantas          || eq.llantas,
-            alturaExtendida:  fresh.alturaExtendida  || eq.alturaExtendida,
-            alturaReplegada:  fresh.alturaReplegada  || eq.alturaReplegada,
-            cargaCanasta:     fresh.cargaCanasta     || eq.cargaCanasta,
-            alcanceHorizontal:fresh.alcanceHorizontal|| eq.alcanceHorizontal,
+            mastil:           eq.mastil != null ? eq.mastil : fresh.mastil,
+            pesoBruto:        eq.pesoBruto != null ? eq.pesoBruto : fresh.pesoBruto,
+            anchoEq:          eq.anchoEq != null ? eq.anchoEq : fresh.anchoEq,
+            largoEq:          eq.largoEq != null ? eq.largoEq : fresh.largoEq,
+            alturaEq:         eq.alturaEq != null ? eq.alturaEq : fresh.alturaEq,
+            torre:            eq.torre != null ? eq.torre : fresh.torre,
+            horquillas:       eq.horquillas != null ? eq.horquillas : fresh.horquillas,
+            llantas:          eq.llantas != null ? eq.llantas : fresh.llantas,
+            alturaExtendida:  eq.alturaExtendida != null ? eq.alturaExtendida : fresh.alturaExtendida,
+            alturaReplegada:  eq.alturaReplegada != null ? eq.alturaReplegada : fresh.alturaReplegada,
+            cargaCanasta:     eq.cargaCanasta != null ? eq.cargaCanasta : fresh.cargaCanasta,
+            alcanceHorizontal:eq.alcanceHorizontal != null ? eq.alcanceHorizontal : fresh.alcanceHorizontal,
           };
         }
         return eq;
@@ -4220,12 +4220,12 @@ function abrirModal(id){
   const e = DB.equipos.find(x => x.id === id);
   if(!e) return;
   // Always load specs fresh from EQUIPOS_INICIALES — never from localStorage
-  const fresh = EQUIPOS_INICIALES.find(f => f.codigo === e.codigo || f.serie === e.serie || f.id === e.id);
+  const fresh = EQUIPOS_INICIALES.find(f => f.id === e.id);   // (2026-12-30) manda la base; la lista solo rellena lo que falta
   const specs_keys = ['mastil','pesoBruto','anchoEq','largoEq','alturaEq','torre','horquillas',
                       'llantas','alturaExtendida','alturaReplegada','cargaCanasta','alcanceHorizontal',
                       'rentaMes','rentaDia','rentaHora','precioVenta'];
   if(fresh){
-    specs_keys.forEach(k => { if(fresh[k]) e[k] = fresh[k]; });
+    specs_keys.forEach(k => { if(fresh[k] && e[k] == null) e[k] = fresh[k]; });
   }
   modalEquipoId = id;
   _insertarBtnCompartirEq();
@@ -10306,7 +10306,7 @@ function guardarEquipo(){
     const _r = (DB.equipos||[]).find(function(x){ return x && ((_serie && _n(x.serie) === _serie) || (!x.esEquipoCliente && _n(x.codigo) === _n(codigo))); });
     if(_r){ alert('⚠️ Ya existe en la flota: ' + (_r.codigo || '') + (_r.serie ? ' (serie ' + _r.serie + ')' : '') + '.\n\nUsa otro código o edita el equipo existente.'); return; }
   }
-  const _med = window._nxEqMed ? window._nxEqMed.delForm() : {}; if(!_med) return;   // MONHAGRO: medidas y precios
+  const _med = window._nxEqMed ? window._nxEqMed.delForm() : {}; if(!_med) return;   // (2026-12-30) medidas y precios (equipo_medidas.js)
   DB.equipos.push({..._med,id:uid(),codigo,desc,tipo:document.getElementById('eq-tipo').value,marca:document.getElementById('eq-marca').value.trim(),serie:document.getElementById('eq-serie-new').value.trim(),combustible:document.getElementById('eq-combustible').value,ubicacion:document.getElementById('eq-ubicacion-new').value.trim(),cliente:document.getElementById('eq-cliente-new').value.trim(),estado:'DISPONIBLE',horometro:'',observaciones:''});
   saveDB(); saveAllEquipos(); toggleForm('form-equipo');
   ['eq-codigo','eq-desc','eq-marca','eq-serie-new','eq-ubicacion-new','eq-cliente-new'].forEach(id=>{ const _el=document.getElementById(id); if(_el) _el.value=''; }); // saltar campos que no existen (T15)
@@ -12074,7 +12074,7 @@ function _iniciarConexionFirebase(esReintento){
       // Equipos: Firebase ALWAYS wins — estados en Firebase son la fuente de verdad
       if(_toArr(remote.equipos).length || remote._creada){   // MONHAGRO: base real con la marca _creada, aunque todavía no tenga equipos
         DB.equipos = _toArr(remote.equipos).map(req => {
-          const spec = EQUIPOS_INICIALES.find(e=>e.codigo===req.codigo||e.id===req.id)||{};
+          const spec = EQUIPOS_INICIALES.find(e=>e.id===req.id)||{};   // (2026-12-30) el mismo equipo, no otro con su número
           return {...spec, ...req};
         });
         // Vendidos ANTES de reponer equipos de la lista base: si no, se reponían MT-66/MT-67 ya vendidos (T21)
@@ -12206,7 +12206,7 @@ function _iniciarConexionFirebase(esReintento){
       // Always update DB from Firebase (even our own writes)
       if(_toArr(d.equipos).length){
         DB.equipos = _toArr(d.equipos).map(req => {
-          const spec = EQUIPOS_INICIALES.find(e=>e.codigo===req.codigo||e.id===req.id)||{};
+          const spec = EQUIPOS_INICIALES.find(e=>e.id===req.id)||{};   // (2026-12-30) el mismo equipo, no otro con su número
           return {...spec, ...req};
         });
         // Vendidos ANTES de reponer equipos de la lista base: si no, se reponían MT-66/MT-67 ya vendidos (T21)

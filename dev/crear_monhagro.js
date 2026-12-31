@@ -147,9 +147,8 @@ const G_SOBRAN = 180;   // (09/12) -2: comentarios de Administración escondida 
 function crearGerencia() {
   let s = fs.readFileSync('MONHACO_Gerencia.html', 'utf8');
   // El catálogo y la etiqueta de mantenimiento interno de componentes son solo de MONHACO.
-  // En su lugar va el formulario completo de equipos (30/12, Miguel): MONHAGRO no tiene flota de arranque con las medidas.
-  if (contar(s, '<script src="monhaco_componentes.js"></script>') !== 1) throw new Error('MONHAGRO_Gerencia: no está el archivo de componentes (ahí va equipo_medidas.js)');
-  s = s.replace('<script src="monhaco_componentes.js"></script>', '<script src="equipo_medidas.js"></script>').replace(/entry\.clienteOrden = entry\.clienteOrden \|\| 'MONHACO';/g, "entry.clienteOrden = entry.clienteOrden || 'MONHAGRO';");
+  if (contar(s, '<script src="monhaco_componentes.js"></script>') !== 1) throw new Error('MONHAGRO_Gerencia: no está el archivo de componentes');
+  s = s.replace(/<script src="monhaco_componentes\.js"><\/script>\r?\n/, '').replace(/entry\.clienteOrden = entry\.clienteOrden \|\| 'MONHACO';/g, "entry.clienteOrden = entry.clienteOrden || 'MONHAGRO';");
   const crlf = s.includes('\r\n'); s = s.replace(/\r\n/g, '\n');
   s = sinClientes(s, 'MONHAGRO_Gerencia');
   s = aplicar(s, G_ANTES, 'MONHAGRO_Gerencia');
@@ -190,10 +189,6 @@ function crearGerencia() {
   // Flota y los tractores también entran a la toma de horómetros (como los montacargas).
   NAV.push(['<select id="eq-tipo"><option>Montacargas</option><option>Plataforma aérea</option><option>Camión / Tracto</option><option>Otro</option></select>',
     '<select id="eq-tipo"><option>Montacargas</option><option>Tractor</option></select>', 1, 'tipos de equipo: montacargas y tractor']);
-  // (2026-12-30, Miguel) el alta pide también medidas y precios (equipo_medidas.js pinta los campos en el formulario y en la ficha)
-  NAV.push(["  DB.equipos.push({id:uid(),codigo,desc,tipo:document.getElementById('eq-tipo').value,",
-    "  const _med = window._nxEqMed ? window._nxEqMed.delForm() : {}; if(!_med) return;   // MONHAGRO: medidas y precios\n  DB.equipos.push({..._med,id:uid(),codigo,desc,tipo:document.getElementById('eq-tipo').value,", 1, 'medidas en el equipo nuevo']);
-  NAV.push(["renderEquipos(); toast('Equipo guardado');", "if(window._nxEqMed) window._nxEqMed.limpiarForm(); renderEquipos(); toast('Equipo guardado');", 1, 'limpiar las medidas del formulario']);
   NAV.push(["const HOR_TIPOS = ['MONTACARGAS','STACKER','ELECTRO TOWER','MULAS','ELEVADORA'];",
     "const HOR_TIPOS = ['MONTACARGAS','STACKER','ELECTRO TOWER','MULAS','ELEVADORA','TRACTOR'];   // MONHAGRO: también tractores", 1, 'tractores en la toma de horómetros']);
   NAV.push(["    if(tipo.includes('montacargas') || e.codigo.startsWith('MT-') || e.codigo.startsWith('MT ')){",
