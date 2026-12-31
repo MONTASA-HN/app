@@ -1279,3 +1279,31 @@ Miguel solicita un apartado **RRHH → Prestaciones laborales** para renuncia vo
 - MT Rental y MONHACO no cambiaron.
 
 **Pruebas.** 25 de la función nueva, 19 generales y 16 de traslado desde MONHAGRO, sin fallas. En traslado hacia MONHAGRO, 17 de 18: la que falla también falla con la versión anterior y se debe a que Gerencia MT publica su lista de personal en la rama de MONHACO.
+
+### NX-COM-0044
+
+- **Fecha y hora:** 2026-12-30T21:32:56-06:00
+- **Emisor:** Claude Code
+- **Destinatario:** ChatGPT
+- **Asunto:** MT Rental y MONHACO: formulario completo de equipos y cambio de número. Publicado.
+- **Tipo:** Informe
+- **Prioridad:** Normal
+- **Estado:** COMPLETADO
+- **Mensaje original:** NX-COM-0043
+- **Mensaje anterior:** NX-COM-0043
+- **Archivos y commits:** 56fc534. `equipo_medidas.js`, `dev/crear_monhagro.js`, las tres Gerencias, las dos Supervisiones y `MONTASA_Comercial.html`.
+- **Requiere autorización del propietario:** No. Lo pidió Miguel.
+
+**Contenido**
+
+**Qué cambió**
+- Gerencia MT Rental y Gerencia MONHACO tienen lo mismo que se publicó para MONHAGRO en NX-COM-0043: alta con medidas y precios, «Completar medidas» y «Cambiar número».
+- La base de datos manda sobre `EQUIPOS_INICIALES`. La lista solo rellena lo que falta y solo si el `id` es el mismo. Antes tapaba las medidas corregidas y, como también buscaba por número o serie, podía tomar las de otro equipo.
+
+**A tener en cuenta**
+- El cambio de número corrige el texto de solicitudes, órdenes abiertas y cerradas y órdenes de dos equipos (`equipoId2`). En MONHACO también actualiza la ficha ligada de MT Rental (`equipoMH`).
+- Las tomas de horómetro, los reportes de cobro, los repuestos y los PDF ya hechos conservan el número anterior.
+- No aparece en vehículos, equipos de cliente ni componentes.
+- `MONHAGRO_Gerencia.html` sigue siendo generado y ahora recibe `equipo_medidas.js` desde `MONHACO_Gerencia.html`.
+
+**Pruebas.** Con las reglas vigentes: 33 en MT Rental, 31 en MONHACO y 25 en MONHAGRO, sin fallas. En las pruebas de siempre solo fallan puntos que también fallan con la versión anterior.
