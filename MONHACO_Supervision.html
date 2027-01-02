@@ -405,7 +405,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='4102104847d8';
+  var APP_VERSION='2a8e7be67d8f';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -10863,6 +10863,7 @@ function guardarLiquidacion(){
   _viaticosData = orden.viaticos;
   saveDB();
   if(_viaticosTipo==='logistica' && typeof _sincronizarLogisticaConReintento==='function') _sincronizarLogisticaConReintento(orden.id); // persistir viáticos de órdenes de logística
+  if(typeof window._nxLiqGuardada==='function') window._nxLiqGuardada();   // (2027-01-02) ya se guardó: el borrador automático se borra
   toast('Liquidación guardada ✓');
   cerrarViaticos();
   _renderListaSegunTipo(_viaticosTipo);
@@ -10975,6 +10976,7 @@ async function generarPDFViaticos(tipo, imprimir){
       orden.viaticos={...(_viaticosData||{}),...liqData};
       _viaticosData=orden.viaticos;
       saveDB();
+      if(typeof window._nxLiqGuardada==='function') window._nxLiqGuardada();   // (2027-01-02) descargar / imprimir también guarda
     }
   }
 
@@ -18287,5 +18289,172 @@ window._nxExcelConLogo = function(wbX, archivo){
 })();
 </script>
 <script src="monhaco_componentes.js"></script>
+<!-- ══ NEXO BORRADORES (inicio) ══ -->
+<script>
+// ══ NEXO BORRADOR AUTOMÁTICO DE LIQUIDACIONES (2027-01-02, Miguel: «necesito una protección en las liquidaciones de caja chica (como un
+//    auto guardado)… por error cambié de módulo y la liquidación se borró… esta protección debería de estar para todas las liquidaciones») ══
+// · Mientras se escribe, lo escrito se guarda solo EN ESTE EQUIPO (no en la base): se recupera aunque se cambie de módulo o de app, se
+//   recargue la página o se apague el equipo. Se borra al guardar la liquidación de verdad, o con «Descartar».
+// · window._nxBorr = la pieza común: la usan la liquidación de viáticos (aquí abajo), caja chica y los vales sin orden (Administración).
+// · Se guarda en localStorage con cada tecla; si no cabe (la memoria de la app es grande), en IndexedDB; si tampoco, se avisa en pantalla.
+// · «base» = cómo estaba lo guardado cuando se empezó a escribir. Si cambió después (otra persona lo corrigió), se avisa antes de pisarlo.
+(function(){
+  'use strict';
+  var PRE = 'nx_borr_', mem = {}, abierta = null;
+  function avisar(){ try{ document.dispatchEvent(new CustomEvent('nx-borr')); }catch(e){} }
+
+  // ── Respaldo en IndexedDB (solo cuando localStorage no alcanza) ──
+  function idb(){
+    if(abierta) return abierta;
+    abierta = new Promise(function(ok, mal){
+      var p = indexedDB.open('nx_borradores', 1);
+      p.onupgradeneeded = function(){ p.result.createObjectStore('b'); };
+      p.onsuccess = function(){ ok(p.result); }; p.onerror = function(){ mal(p.error); };
+    });
+    abierta.catch(function(){ abierta = null; });
+    return abierta;
+  }
+  function enIdb(k, v){
+    return idb().then(function(d){ return new Promise(function(ok, mal){
+      var t = d.transaction('b', 'readwrite'), s = t.objectStore('b'); if(v === null) s.delete(k); else s.put(v, k);
+      t.oncomplete = function(){ ok(); }; t.onerror = t.onabort = function(){ mal(t.error); }; }); });
+  }
+  try{ idb().then(function(d){
+    var s = d.transaction('b').objectStore('b'), c = s.openCursor(), hay = false;
+    c.onsuccess = function(){ var r = c.result; if(r){ if(!mem[r.key]){ mem[r.key] = r.value; hay = true; } r.continue(); } else if(hay) avisar(); };
+  }).catch(function(){}); }catch(e){}
+
+  // Equipo rechazado por Gerencia: la app borra lo guardado en localStorage (auditoría 18); aquí se vacía también este respaldo
+  document.addEventListener('nx-acceso', function(){
+    if(((window._nxAcceso || {}).registro || {}).estado !== 'rechazado') return;
+    mem = {}; try{ idb().then(function(d){ d.transaction('b', 'readwrite').objectStore('b').clear(); }).catch(function(){}); }catch(e){}
+  });
+
+  // ── La pieza común ──
+  function leer(k){
+    var t = null; try{ t = localStorage.getItem(PRE + k); }catch(e){}
+    if(t){ try{ return JSON.parse(t); }catch(e){} }
+    return mem[k] || null;
+  }
+  // al(true|false): true = quedó guardado en este equipo; false = no se pudo
+  function guardar(k, d, al){
+    d.ts = Date.now(); al = al || function(){};
+    var t = JSON.stringify(d), ok = false;
+    try{ localStorage.setItem(PRE + k, t); ok = localStorage.getItem(PRE + k) === t; }catch(e){}
+    if(ok){ if(mem[k]){ delete mem[k]; enIdb(k, null).catch(function(){}); } al(true); return; }
+    try{ localStorage.removeItem(PRE + k); }catch(e){}   // que no quede una versión vieja que le gane a la nueva
+    mem[k] = JSON.parse(t);
+    try{ enIdb(k, mem[k]).then(function(){ al(true); }, function(){ al(false); }); }catch(e){ al(false); }
+  }
+  function borrar(k){
+    try{ localStorage.removeItem(PRE + k); }catch(e){}
+    if(mem[k]){ delete mem[k]; try{ enIdb(k, null).catch(function(){}); }catch(e){} }
+  }
+  function lista(pref){   // [{ k, d }] del más nuevo al más viejo
+    var ks = {};
+    try{ for(var i = 0; i < localStorage.length; i++){ var x = localStorage.key(i); if(x && x.indexOf(PRE + pref) === 0) ks[x.slice(PRE.length)] = 1; } }catch(e){}
+    Object.keys(mem).forEach(function(k){ if(k.indexOf(pref) === 0) ks[k] = 1; });
+    return Object.keys(ks).map(function(k){ return { k: k, d: leer(k) }; }).filter(function(x){ return x.d; }).sort(function(a, b){ return (b.d.ts || 0) - (a.d.ts || 0); });
+  }
+  function hora(ts){ var d = new Date(ts), h = d.getHours(); return (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.'); }
+  function cuando(ts){
+    var d = new Date(ts), n = new Date(), dia = function(x){ return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); }, dif = Math.round((dia(n) - dia(d)) / 864e5);
+    return (dif === 0 ? 'hoy' : dif === 1 ? 'ayer' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear()) + ' a las ' + hora(ts);
+  }
+  // Línea de estado de los formularios: «💾 Se guarda solo…» → «💾 Borrador guardado en este equipo · 3:42 p. m.»
+  var TXT = '💾 Se guarda solo en este equipo mientras escribes.';
+  function linea(id){ return '<div id="' + id + '" class="nx-borr-est" role="status">' + TXT + '</div>'; }
+  function estado(id, ok){
+    var e = document.getElementById(id); if(!e) return;
+    e.classList.toggle('mal', ok === false);
+    e.textContent = ok === false ? '⚠️ Este equipo no tiene espacio para el borrador. Guarda cuanto antes.' : ok ? '💾 Borrador guardado en este equipo · ' + hora(Date.now()) : TXT;
+  }
+  window._nxBorr = { leer: leer, guardar: guardar, borrar: borrar, lista: lista, cuando: cuando, linea: linea, estado: estado };
+  window.addEventListener('storage', function(e){ if(!e.key || e.key.indexOf(PRE) === 0) avisar(); });   // otra ventana del mismo equipo
+
+  (function(){
+    if(document.getElementById('nx-borr-css')) return;
+    var s = document.createElement('style'); s.id = 'nx-borr-css';
+    s.textContent = '.nx-borr{background:#fff8e6;border:1px solid #f0c869;border-left:5px solid #e0a800;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:13px;line-height:1.45;color:#5c4200;text-align:left}'
+      + '.nx-borr b{color:#4a3500}.nx-borr .ch{margin-top:6px;color:#a8201a;font-weight:700}'
+      + '.nx-borr .bs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.nx-borr button{min-height:38px;padding:8px 14px;border-radius:9px;border:1px solid #d8b65a;background:#fff;color:#5c4200;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}'
+      + '.nx-borr button.pri{background:#1f3864;border-color:#1f3864;color:#fff}'
+      + '.nx-borr-est{font-size:12px;color:#2d6a2d;margin:0 0 8px;text-align:left}.nx-borr-est.mal{color:#a8201a;font-weight:700}';
+    document.head.appendChild(s);
+  })();
+
+  // ══ LIQUIDACIÓN DE VIÁTICOS (de las órdenes y de los viáticos sin orden) ══════════════════════════════════════════════════════════
+  if(typeof renderLiquidacionForm !== 'function' || typeof _getViaticosOrden !== 'function') return;
+  function num(v){ v = parseFloat(v); return isFinite(v) ? v : 0; }
+  function K(){ return 'viat_' + _viaticosOrdenId; }
+  function facts(x){ x = x && x.facturas; return Array.isArray(x) ? x : Object.keys(x || {}).map(function(k){ return x[k]; }); }
+  function canon(fs){ return JSON.stringify((fs || []).filter(function(f){ return f && (f.descripcion || f.detalle || f.ndocumento || num(f.monto)); })
+    .map(function(f){ return [f.descripcion || '', f.detalle || '', f.fecha || '', f.ndocumento || '', num(f.monto)]; })); }
+  // Todo lo que hay en pantalla, también las filas a medias (con número de factura y sin monto todavía)
+  function enPantalla(){
+    var fs = [], n = _vliqFilas(), g = function(k, i){ var e = document.getElementById('vlf-' + k + '-' + i); return e ? String(e.value || '').trim() : ''; };
+    for(var i = 0; i < n; i++){
+      var f = { descripcion: g('desc', i), detalle: g('otro', i), fecha: g('fecha', i), ndocumento: g('ndoc', i), monto: num(g('monto', i)) };
+      if(!f.detalle) delete f.detalle;
+      fs.push(f.descripcion || f.detalle || f.ndocumento || f.monto ? f : null);
+    }
+    while(fs.length && !fs[fs.length - 1]) fs.pop();
+    return fs;
+  }
+  function grabar(){
+    var o = _getViaticosOrden(); if(!o || !document.getElementById('vlf-desc-0')) return;
+    var fs = enPantalla(), g = canon(facts(o.viaticos)), a = leer(K());
+    if(canon(fs) === g){ if(a) borrar(K()); estado('nx-vliq-est'); return; }
+    guardar(K(), { tipo: _viaticosTipo, folio: o.correlativo || '', base: a ? a.base : g, facturas: fs }, function(ok){ estado('nx-vliq-est', ok); });
+  }
+  function alEscribir(e){ var t = e.target; if(t && t.closest && t.closest('#vliq-facturas')) grabar(); }
+  document.addEventListener('input', alEscribir); document.addEventListener('change', alEscribir);
+
+  // El borrador que falta guardar de esa orden (null = no hay, o es igual a lo guardado)
+  function pendiente(o, tipo){
+    if(!o) return null;
+    var k = 'viat_' + o.id, b = leer(k); if(!b) return null;
+    if(canon(b.facturas) !== canon(facts(o.viaticos))) return b;
+    if(tipo !== 'libre') borrar(k);   // ya está guardado. (Viático sin orden: se borra cuando la base confirma, en _nxVlConfirmada)
+    return null;
+  }
+  function resumen(b){
+    var fs = (b.facturas || []).filter(Boolean), t = fs.reduce(function(s, f){ return s + num(f.monto); }, 0);
+    return fs.length + ' factura' + (fs.length === 1 ? '' : 's') + ' · L. ' + t.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function choque(b, o){ return b.base !== canon(facts(o && o.viaticos)) ? '<div class="ch">⚠️ La liquidación guardada cambió después de este borrador. Si guardas, se reemplaza lo que está guardado.</div>' : ''; }
+  var _rlf = renderLiquidacionForm;
+  renderLiquidacionForm = function(v, montoSol, lectura){
+    var o = null, b = null; try{ o = _getViaticosOrden(); b = pendiente(o, _viaticosTipo); }catch(e){}
+    if(!b) return (lectura ? '' : linea('nx-vliq-est')) + _rlf.apply(this, arguments);
+    if(lectura) return '<div class="nx-borr" data-borr="viat">📝 <b>Tienes una corrección sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + ').' + choque(b, o)
+      + '<div class="bs"><button type="button" class="pri" onclick="editarLiquidacionConPin()">✏️ Continuar</button><button type="button" onclick="_nxViatDescartar()">🗑 Descartar</button></div></div>' + _rlf.apply(this, arguments);
+    return '<div class="nx-borr" data-borr="viat">♻️ <b>Recuperamos lo que tenías sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + '). Revisa y toca «💾 Guardar liquidación».' + choque(b, o)
+      + '<div class="bs"><button type="button" onclick="_nxViatDescartar()">🗑 Descartar</button></div></div>' + linea('nx-vliq-est')
+      + _rlf.call(this, Object.assign({}, v, { facturas: b.facturas.slice() }), montoSol, lectura);
+  };
+  // Al abrir los viáticos se entra por «Solicitud»: ahí se avisa que hay una liquidación a medias
+  var _rmv = window.renderModalViaticos;
+  window.renderModalViaticos = function(orden){
+    var r = _rmv.apply(this, arguments);
+    try{
+      var c = document.getElementById('viaticos-content'), b = _viaticosMode === 'solicitud' ? pendiente(orden, _viaticosTipo) : null;
+      if(c && b) c.insertAdjacentHTML('afterbegin', '<div class="nx-borr" data-borr="viat-sol">📝 <b>Tienes una liquidación sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + ').'
+        + '<div class="bs"><button type="button" class="pri" onclick="switchTabViaticos(\'liquidacion\')">🧾 Ver la liquidación</button></div></div>');
+    }catch(e){}
+    return r;
+  };
+  window._nxViatDescartar = function(){
+    var o = _getViaticosOrden(); if(!o) return;
+    if(!confirm('¿Descartar lo que estaba sin guardar?\n\nSe borra el borrador de este equipo. Lo que ya está guardado en NEXO no cambia.')) return;
+    borrar(K()); _viaticosMode = 'liquidacion'; renderModalViaticos(o);
+  };
+  // La llaman guardarLiquidacion y «Descargar / Imprimir» cuando ya guardaron. Viático sin orden: se espera a que la base confirme.
+  window._nxLiqGuardada = function(){ if(_viaticosTipo !== 'libre') borrar(K()); };
+  window._nxVlConfirmada = function(o){ var b = o && leer('viat_' + o.id); if(b && canon(b.facturas) === canon(facts(o.viaticos))) borrar('viat_' + o.id); };
+  window._nxBorr.viatico = function(o){ return pendiente(o, 'libre'); };
+})();
+</script>
+<!-- ══ NEXO BORRADORES (fin) ══ -->
 </body>
 </html>

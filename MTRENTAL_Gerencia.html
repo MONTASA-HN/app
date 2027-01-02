@@ -314,7 +314,7 @@ function _nxRegFicha(base, v, antes){
 // a la próxima vez que se abra la app.
 // APP_VERSION la pone dev/sellar_version.js; no editarla a mano.
 (function(){
-  var APP_VERSION='0b419ec5dee7';
+  var APP_VERSION='7d28cf9696bd';
   window._nxVersion = APP_VERSION;   // (2026-10-31) para el historial de entradas
   if(!/^https?:$/.test(location.protocol) || !window.fetch) return;
   var archivo = location.pathname.split('/').pop();
@@ -13793,6 +13793,7 @@ function guardarLiquidacion(){
   saveDB();
   if(_viaticosTipo==='logistica' && typeof _sincronizarLogisticaConReintento==='function') _sincronizarLogisticaConReintento(orden.id); // persistir viáticos de órdenes de logística
   if(_viaticosTipo==='libre' && typeof window._vlGuardar==='function') window._vlGuardar(orden);   // (2026-12-18) viático sin orden: se guarda en finanzas/<raíz>/viaticos
+  if(typeof window._nxLiqGuardada==='function') window._nxLiqGuardada();   // (2027-01-02) ya se guardó: el borrador automático se borra
   toast('Liquidación guardada ✓');
   cerrarViaticos();
   _renderListaSegunTipo(_viaticosTipo);
@@ -13892,6 +13893,7 @@ async function generarPDFViaticos(tipo, imprimir){
       orden.viaticos={...(_viaticosData||{}),...liqData};
       _viaticosData=orden.viaticos;
       saveDB();
+      if(typeof window._nxLiqGuardada==='function') window._nxLiqGuardada();   // (2027-01-02) descargar / imprimir también guarda
     }
   }
 
@@ -16020,9 +16022,9 @@ function _cliOrdenAlCerrar(o){
     escuchar();
     if(document.getElementById('vac-ov')) return;
     var ov = document.createElement('div'); ov.id = 'vac-ov';
-    ov.innerHTML = '<style>' + CSS + '</style><div class="vh"><span style="font-size:22px">🗂️</span><div><b>Administración</b><small>Personal, caja chica y viáticos · ' + EMPRESA + '</small></div>'
+    ov.innerHTML = '<style>' + CSS + '</style><div class="vh"><span style="font-size:22px">🗂️</span><div><b>Administración</b><small>Personal, caja chica, viáticos y vales · ' + EMPRESA + '</small></div>'
       + '<button class="vx" aria-label="Cerrar" data-a="cerrar">✕</button></div>'
-      + '<div class="vs"><button data-v="emp">👥 Personal</button><button data-v="caja">💵 Caja chica</button><button data-v="viat">🧳 Viáticos</button></div>'   // (2026-12-18) + Viáticos sin orden   // (2026-11-26) Administración: Personal | Caja chica
+      + '<div class="vs"><button data-v="emp">👥 Personal</button><button data-v="caja">💵 Caja chica</button><button data-v="viat">🧳 Viáticos</button><button data-v="vale">🍽️ Vales</button></div>'   // (2027-01-02) + Vales sin orden   // (2026-12-18) + Viáticos sin orden   // (2026-11-26) Administración: Personal | Caja chica
       + '<div class="vt"><button data-v="emp">🪪 Empleados</button><button data-v="col">🏖️ Vacaciones</button><button data-v="acc">📄 AP</button><button data-v="tel">📱 Accesos</button><button data-v="ent">🕒 Historial de entradas</button><button data-v="he">⏱ Horas extras</button></div><div class="vc" id="vac-c"></div>';
     ov.addEventListener('click', clic);
     ov.addEventListener('input', function(e){ if(e.target.id === 'vac-buscar'){ filtroTxt = e.target.value; pintarLista(); } else if(e.target.id === 'emp-buscar'){ filtroEmp = e.target.value; pintarListaEmp(); } });
@@ -16048,8 +16050,9 @@ function _cliOrdenAlCerrar(o){
     var c = document.getElementById('vac-c');
     // (2026-11-26) Administración: «👥 Personal» (estas pestañas, igual que antes) | «💵 Caja chica» (la pinta el bloque NEXO ADMINISTRACIÓN)
     // (2026-12-18) «🧳 Viáticos» (viáticos sin orden; lo pinta el bloque NEXO VIÁTICOS SIN ORDEN) también oculta las pestañas de Personal
-    ov.classList.toggle('vac-caja', vista === 'caja' || vista === 'viat');
-    ov.querySelectorAll('.vs button').forEach(function(b){ var dv = b.getAttribute('data-v'); b.classList.toggle('on', (vista === 'caja' || vista === 'viat') ? dv === vista : dv === 'emp'); });
+    ov.classList.toggle('vac-caja', vista === 'caja' || vista === 'viat' || vista === 'vale');
+    ov.querySelectorAll('.vs button').forEach(function(b){ var dv = b.getAttribute('data-v'); b.classList.toggle('on', (vista === 'caja' || vista === 'viat' || vista === 'vale') ? dv === vista : dv === 'emp'); });
+    if(vista === 'vale'){ if(typeof window._vfPintar === 'function') window._vfPintar(c); else c.innerHTML = ''; return; }   // (2027-01-02) vales sin orden
     if(vista === 'viat'){ if(typeof window._vlPintar === 'function') window._vlPintar(c); else c.innerHTML = ''; return; }
     if(vista === 'caja'){ if(typeof window._ccPintar === 'function') window._ccPintar(c); else c.innerHTML = ''; return; }
     if(datos._sinPermiso){ c.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:30px">🔒</div><div class="nm" style="margin:6px 0">Este equipo no tiene permiso de Gerencia</div>'
@@ -18357,7 +18360,7 @@ window._nxExcelConLogo = function(wbX, archivo){
   window._imprimirHTML = function(html){
     if(!window._nxValePDF) return _imp.apply(this, arguments);
     window._nxValePDF = false;
-    var m = String(html).match(/\b(MH|LG[A-Z]*|SP|RV|EV|CT)-\d{3,5}\b/), nombre = 'Vale_alimentacion' + (m ? '_' + m[0] : '') + '.pdf';
+    var m = String(html).match(/\b(MH|LG[A-Z]*|SP|RV|EV|CT|VA)-\d{3,5}\b/), nombre = 'Vale_alimentacion' + (m ? '_' + m[0] : '') + '.pdf';
     var p = (typeof window._descargarDocPDF === 'function') ? window._descargarDocPDF(html, nombre) : pdfPropio(html, nombre);
     Promise.resolve(p).then(function(){ try{ toast('📥 PDF del vale descargado: ' + nombre); }catch(e){} })
       .catch(function(e){ try{ toast('No se pudo generar el PDF: ' + ((e && e.message) || e), true); }catch(x){} });
@@ -20221,7 +20224,26 @@ async function _mantCompartirAviso(equipoId){
     });
   }
   function reglasOk(){ if(st.reglas === 'ok') return true; alert(st.reglas === 'faltan' ? AVISO_REGLAS : 'Revisando la conexión con la base… intenta de nuevo en un momento.'); if(st.reglas !== 'faltan') revisarReglas(); return false; }
-  var cc = { modo: 'lista', id: null, q: '', borrador: null };
+  var cc = { modo: 'lista', id: null, q: '', borrador: null, nuevo: null, recup: 0 };   // nuevo = id de la liquidación nueva que se está escribiendo
+  // (2027-01-02, Miguel) BORRADOR AUTOMÁTICO: lo que se escribe se guarda solo en este equipo (window._nxBorr) hasta guardar o descartar
+  function bB(){ return window._nxBorr; }
+  function bPref(){ return 'caja_' + R + '_'; }
+  function bLlena(f){ return !!f && ['proveedor', 'monto', 'factura', 'fecha', 'depto', 'obs'].some(function(k){ return String(f[k] == null ? '' : f[k]).trim() !== ''; }); }
+  function bCanon(b){ return JSON.stringify([String(b.elaborador || '').replace(/\s+/g, ' ').trim(), (b.filas || []).filter(bLlena).map(function(f){ return [String(f.proveedor || '').trim(), r2(f.monto), String(f.factura || '').trim(), f.fecha || '', f.depto || '', String(f.obs || '').trim()]; })]); }
+  // El borrador que falta guardar (null = no hay o ya es igual a lo guardado)
+  function bPend(id){ var B = bB(), k = bPref() + id, b = B && id ? B.leer(k) : null, rec = st.caja[id]; if(b && rec && bCanon(b) === bCanon(rec)){ B.borrar(k); b = null; } return b; }
+  function bGrabar(){
+    var B = bB(), b = cc.borrador, id = cc.id || cc.nuevo; if(!B || !b || !id) return;
+    var rec = cc.id ? st.caja[cc.id] : null, k = bPref() + id, a = B.leer(k);
+    if(rec ? bCanon(b) === bCanon(rec) : !b.filas.some(bLlena)){ if(a) B.borrar(k); B.estado('cc-borr-est'); return; }
+    B.guardar(k, { nueva: !rec, elaborador: b.elaborador, filas: b.filas, base: a ? a.base : (rec ? bCanon(rec) : '') }, function(ok){ B.estado('cc-borr-est', ok); });
+  }
+  function bBarra(id, b, titulo){ var n = b.filas.filter(bLlena).length;
+    return '<div class="nx-borr">📝 <b>' + titulo + '</b> · ' + bB().cuando(b.ts) + '<br>' + n + ' factura' + (n === 1 ? '' : 's') + ' · ' + lps(totalB(b))
+      + '<div class="bs"><button type="button" class="pri" data-cc="seguir" data-id="' + esc(id) + '">✏️ Continuar</button><button type="button" data-cc="descartar" data-id="' + esc(id) + '">🗑 Descartar</button></div></div>'; }
+  function bLista(){ var B = bB(); if(!B) return '';
+    return B.lista(bPref()).map(function(x){ var id = x.k.slice(bPref().length), b = bPend(id), rec = st.caja[id]; if(!b) return '';
+      return bBarra(id, b, rec ? 'Corrección sin guardar de la liquidación del ' + fFecha(rec.creada) : 'Liquidación nueva sin guardar'); }).join(''); }
 
   // ── Utilidades ───────────────────────────────────────────────────────────
   function db(){ return window._fbDB; }
@@ -20646,11 +20668,12 @@ async function _mantCompartirAviso(equipoId){
       + '<div class="cc-cab-b"><button type="button" class="bt" data-cc="firma-elab" title="Firma que sale en «Firma y Nombre de Elaborador»">✍️ Firma del elaborador' + (f && f.firma ? ' ✓' : '') + '</button>'
       + '<button type="button" class="bt bp" data-cc="nueva">➕ Nueva liquidación</button></div></div>'
       + (L.length ? '<input id="cc-buscar" placeholder="🔍 Buscar por proveedor, factura, fecha o elaborador" value="' + esc(cc.q) + '" style="margin-bottom:10px">' : '')
-      + '<div id="cc-items"></div>';
+      + '<div id="cc-borr"></div><div id="cc-items"></div>';
     pintarItems();
   }
   function pintarItems(){
     var el = document.getElementById('cc-items'); if(!el) return;
+    var eb = document.getElementById('cc-borr'); if(eb) eb.innerHTML = bLista();   // (2027-01-02) lo que quedó sin guardar
     var L = cajaLista(), q = norm(cc.q);
     if(st.reglas === 'faltan'){ el.innerHTML = '<div class="card" style="text-align:center;color:#a8201a">🔒 Falta publicar en la base la regla de Finanzas (reglas v9). Caja chica se activa sola cuando esté publicada.</div>'; return; }
     if(!st.cajaOk){ el.innerHTML = '<div class="card" style="text-align:center;color:#667085">' + (st.cajaErr ? '🔒 No se pudo leer Caja chica (' + esc(st.cajaErr) + ').' : 'Cargando…') + '</div>'; return; }
@@ -20672,7 +20695,9 @@ async function _mantCompartirAviso(equipoId){
   function pintarVer(r){
     var rec = st.caja[cc.id]; if(!rec){ cc.modo = 'lista'; cc.id = null; return pintarListaCaja(r); }
     var ctx = ctxCaja(rec);
+    var bp = bPend(rec.id);
     r.innerHTML = '<button type="button" class="bt" data-cc="lista" style="margin-bottom:10px">← Caja chica</button>'
+      + (bp ? bBarra(rec.id, bp, 'Tienes una corrección sin guardar') : '')
       + '<div class="card"><div class="nm">Liquidación de caja chica del ' + fFecha(rec.creada) + '</div>'
       + '<div class="sub">Empresa <b>' + EMP + '</b> · elaborada por ' + esc(rec.elaborador || '—') + ' · ' + fFecha(rec.creada) + ' ' + fHora(rec.creada) + (rec.editada ? ' · corregida ' + fFecha(rec.editada) + ' ' + fHora(rec.editada) : '') + '</div>'
       + tablaFilas(rec)
@@ -20703,17 +20728,27 @@ async function _mantCompartirAviso(equipoId){
   }
   function pintarForm(r){
     var rec = cc.id ? st.caja[cc.id] : null;
+    var bg = bPend(cc.id || cc.nuevo);
+    if(!cc.borrador && bg){   // (2027-01-02) se recupera lo que quedó sin guardar
+      cc.recup = bg.ts; cc.borrador = { elaborador: bg.elaborador || '', filas: JSON.parse(JSON.stringify((bg.filas || []).map(function(f){ return f || {}; }))) };
+      while(cc.borrador.filas.length < 5) cc.borrador.filas.push({});
+    }
     if(!cc.borrador){
+      cc.recup = 0;
       var elab = rec ? (rec.elaborador || '') : ((st.firmaElab && st.firmaElab.nombre) || sesion().nombre || '');
       cc.borrador = { elaborador: elab, filas: rec ? JSON.parse(JSON.stringify((rec.filas || []).filter(Boolean))) : [] };
       while(cc.borrador.filas.length < 5) cc.borrador.filas.push({});
     }
     var b = cc.borrador, firmada = rec && acuseDe(ctxCaja(rec));
-    r.innerHTML = '<div class="card"><div class="nm">' + (rec ? '✏️ Editar liquidación de caja chica del ' + fFecha(rec.creada) : '➕ Nueva liquidación de caja chica') + '</div>'
+    var choque = cc.recup && rec && bg && bg.base !== bCanon(rec);
+    r.innerHTML = (cc.recup ? '<div class="nx-borr">♻️ <b>Recuperamos lo que tenías sin guardar</b> de ' + bB().cuando(cc.recup) + ' Revisa y toca «💾 Guardar liquidación».'
+        + (choque ? '<div class="ch">⚠️ La liquidación guardada cambió después de este borrador. Si guardas, se reemplaza lo que está guardado.</div>' : '')
+        + '<div class="bs"><button type="button" data-cc="descartar" data-id="' + esc(cc.id || cc.nuevo) + '">🗑 Descartar</button></div></div>' : '')
+      + '<div class="card"><div class="nm">' + (rec ? '✏️ Editar liquidación de caja chica del ' + fFecha(rec.creada) : '➕ Nueva liquidación de caja chica') + '</div>'
       + '<div class="sub">Empresa: <b>' + EMP + '</b></div>'
       + (firmada ? '<div class="nx-acu-nota mal" style="margin-top:8px">🧾 Esta liquidación ya tiene acuse de Finanzas. Si cambias datos, la versión firmada queda en el historial y la corregida pedirá un acuse nuevo.</div>' : '')
       + '<label for="cc-elab">Elaborado por</label><input id="cc-elab" value="' + esc(b.elaborador) + '" placeholder="Nombre de quien elabora" maxlength="80">'
-      + '<div class="sub" id="cc-elab-nota" style="margin-top:4px"></div></div>'
+      + '<div class="sub" id="cc-elab-nota" style="margin-top:4px"></div></div>' + (bB() ? bB().linea('cc-borr-est') : '')
       + '<div id="cc-filas">' + b.filas.map(filaHTML).join('') + '</div>'
       + '<button type="button" class="cc-mas" data-cc="mas">➕ Agregar 5 filas</button>'
       + '<div class="cc-total"><span>TOTAL REEMBOLSO DE CAJA CHICA</span><b id="cc-total">' + lps(totalB(b)) + '</b></div>'
@@ -20741,24 +20776,26 @@ async function _mantCompartirAviso(equipoId){
     if(!filas.length) err.push('Agrega al menos una factura');
     if(err.length){ alert('⚠️ Revisa antes de guardar:\n\n• ' + err.join('\n• ')); return; }
     if(altos.length && !confirm('Montos altos:\n\n• ' + altos.join('\n• ') + '\n\n¿Son correctos?')) return;
-    if(!st.conectado){ alert('Sin conexión.\n\nLa liquidación de caja chica se guarda con señal, para que no quede solo en este teléfono.'); return; }
+    if(!st.conectado){ alert('Sin conexión.\n\nLa liquidación de caja chica se guarda con señal, para que no quede solo en este teléfono.' + (bB() ? '\n\nLo que escribiste queda como borrador en este equipo: vuelve a tocar «Guardar» cuando tengas señal.' : '')); return; }
+    var bk = bPref() + (cc.id || cc.nuevo), ba = bB() && bB().leer(bk), bFuera = function(){ if(bB()) bB().borrar(bk); };
+    if(rec && ba && ba.base !== bCanon(rec) && !confirm('⚠️ La liquidación guardada cambió después de que empezaste a escribir.\n\nSi guardas, se reemplaza lo que está guardado. ¿Guardar de todos modos?')) return;
     var total = r2(filas.reduce(function(s, f){ return s + f.monto; }, 0)), s = sesion(), quien = { uid: s.uid, nombre: s.nombre || 'Gerencia' };
     btn.disabled = true;
     if(rec){
       var nuevo = Object.assign({}, rec, { elaborador: elab, filas: filas, total: total });
-      if(ctxCaja(nuevo).version === ctxCaja(rec).version){ cc.borrador = null; cc.modo = 'ver'; pintarCaja(); aviso('Sin cambios'); return; }
+      if(ctxCaja(nuevo).version === ctxCaja(rec).version){ bFuera(); cc.borrador = null; cc.modo = 'ver'; pintarCaja(); aviso('Sin cambios'); return; }
       if(acuseDe(ctxCaja(rec)) && !confirm('🧾 Esta liquidación ya tiene acuse de Finanzas.\n\nAl guardar, la versión firmada y su acuse quedan en el historial y esta versión corregida quedará «Pendiente de acuse».\n\n¿Guardar la corrección?')){ btn.disabled = false; return; }
       var cambios = { elaborador: elab, filas: filas, total: total, editada: TS(), editadaPor: quien, ediciones: (rec.ediciones || 0) + 1 };
       db().ref(BASE + '/cajaChica/' + rec.id).update(cambios).then(function(){
-        st.caja[rec.id] = Object.assign({}, rec, cambios, { editada: Date.now() });
+        st.caja[rec.id] = Object.assign({}, rec, cambios, { editada: Date.now() }); bFuera();
         cc.borrador = null; cc.modo = 'ver'; pintarCaja(); subir(); aviso('💾 Liquidación de caja chica corregida');
       }).catch(function(e){ btn.disabled = false; alert('No se guardó: ' + (e && e.message || e)); });
       return;
     }
-    var id = 'cc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    var id = cc.nuevo || 'cc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
     var nueva = { id: id, empresa: EMP, raiz: R, creada: TS(), creadaPor: quien, elaborador: elab, filas: filas, total: total };
     db().ref(BASE + '/cajaChica/' + id).set(nueva).then(function(){
-      st.caja[id] = Object.assign({}, nueva, { creada: (st.caja[id] && typeof st.caja[id].creada === 'number') ? st.caja[id].creada : Date.now() });
+      st.caja[id] = Object.assign({}, nueva, { creada: (st.caja[id] && typeof st.caja[id].creada === 'number') ? st.caja[id].creada : Date.now() }); bFuera(); cc.nuevo = null;
       cc.borrador = null; cc.modo = 'ver'; cc.id = id; pintarCaja(); subir(); aviso('💾 Liquidación de caja chica guardada');
     }).catch(function(e){ btn.disabled = false; alert('No se guardó: ' + (e && e.message || e)); });
   }
@@ -20849,12 +20886,17 @@ async function _mantCompartirAviso(equipoId){
     }
     var c = t.closest('[data-cc]'); if(!c || !raiz() || !raiz().contains(c)) return;
     var k = c.getAttribute('data-cc');
-    if(k === 'nueva'){ if(!puedeElaborar()){ alert('🔒 Solo Gerencia elabora y corrige liquidaciones de caja chica.'); return; } if(!reglasOk()) return; cc.modo = 'form'; cc.id = null; cc.borrador = null; pintarCaja(); subir(); return; }
+    if(k === 'nueva'){ if(!puedeElaborar()){ alert('🔒 Solo Gerencia elabora y corrige liquidaciones de caja chica.'); return; } if(!reglasOk()) return; cc.modo = 'form'; cc.id = null; cc.borrador = null; cc.nuevo = 'cc' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); pintarCaja(); subir(); return; }   // cada nueva lleva su id: nunca pisa el borrador de otra
+    if(k === 'seguir'){ var sid = c.getAttribute('data-id'); if(!puedeElaborar()){ alert('🔒 Solo Gerencia elabora y corrige liquidaciones de caja chica.'); return; }
+      if(st.caja[sid]){ if(typeof window._nxPermisoSync === 'function' && !window._nxPermisoSync('✏️ Editar liquidación de caja chica')) return; cc.id = sid; cc.nuevo = null; } else { if(!st.cajaOk){ alert('Cargando Caja chica… intenta de nuevo en un momento.'); return; } cc.id = null; cc.nuevo = sid; }
+      cc.modo = 'form'; cc.borrador = null; pintarCaja(); subir(); return; }
+    if(k === 'descartar'){ if(!confirm('¿Descartar lo que estaba sin guardar?\n\nSe borra el borrador de este equipo. Lo que ya está guardado en NEXO no cambia.')) return;
+      bB().borrar(bPref() + c.getAttribute('data-id')); cc.borrador = null; cc.recup = 0; if(cc.modo === 'form') cc.modo = cc.id ? 'ver' : 'lista'; pintarCaja(); return; }
     if(k === 'firma-elab') return abrirFirmaElab();
     if(k === 'ver'){ cc.modo = 'ver'; cc.id = c.getAttribute('data-id'); pintarCaja(); subir(); return; }
     if(k === 'lista'){ cc.modo = 'lista'; cc.id = null; pintarCaja(); return; }
     if(k === 'editar'){ if(typeof window._nxPermisoSync === 'function' && !window._nxPermisoSync('✏️ Editar liquidación de caja chica')) return; cc.modo = 'form'; cc.borrador = null; pintarCaja(); subir(); return; }
-    if(k === 'cancelar'){ cc.borrador = null; cc.modo = cc.id ? 'ver' : 'lista'; pintarCaja(); return; }
+    if(k === 'cancelar'){ var qb = bPend(cc.id || cc.nuevo); cc.borrador = null; cc.recup = 0; cc.modo = cc.id ? 'ver' : 'lista'; pintarCaja(); subir(); if(qb) aviso('📝 Quedó como borrador: la puedes continuar'); return; }
     if(k === 'mas'){ leerForm(); for(var i = 0; i < 5; i++) cc.borrador.filas.push({}); pintarForm(raiz()); return; }
     if(k === 'guardar') return guardarCaja(c);
     if(k === 'imprimir' || k === 'pdf') return salidaCaja(k);
@@ -20864,9 +20906,9 @@ async function _mantCompartirAviso(equipoId){
     var t = e.target; if(!t || !t.id) return;
     if(t.id === 'cc-buscar'){ if(e.type === 'input'){ cc.q = t.value; pintarItems(); } }
     else if(/^cc-/.test(t.id) && cc.modo === 'form' && cc.borrador){   // el borrador sigue lo escrito (si cambia de pestaña y vuelve, no se pierde)
-      leerForm(); var el = document.getElementById('cc-total'); if(el) el.textContent = lps(totalB(cc.borrador)); if(t.id === 'cc-elab') notaElab(); }
+      leerForm(); bGrabar(); var el = document.getElementById('cc-total'); if(el) el.textContent = lps(totalB(cc.borrador)); if(t.id === 'cc-elab') notaElab(); }
   }
-  document.addEventListener('input', alEscribir); document.addEventListener('change', alEscribir);
+  document.addEventListener('input', alEscribir); document.addEventListener('change', alEscribir); document.addEventListener('nx-borr', refrescarCaja);
 
   // ── Estilos ──────────────────────────────────────────────────────────────
   function estilos(){
@@ -21029,6 +21071,7 @@ async function _mantCompartirAviso(equipoId){
     if(!st.lista[o.id] && !o._escrito){ cambios.creado = TS(); cambios.creadoPor = quien(); }
     o._escrito = true;
     return db().ref(BASE + '/' + o.id).update(cambios).then(function(){
+      if(typeof window._nxVlConfirmada === 'function') window._nxVlConfirmada(o);   // (2027-01-02) la base confirmó: fuera el borrador
       if(st.nuevo && st.nuevo.id === o.id) st.nuevo = null; refrescar();
     }, malEscribir);
   }
@@ -21104,7 +21147,7 @@ async function _mantCompartirAviso(equipoId){
       + '<div class="vl-it1"><b>' + esc(o.correlativo || 'Nuevo · sin número') + '</b><b class="vl-tot">' + lps(totalSol(o)) + '</b></div>'
       + (det ? '<div class="sub">' + det + '</div>' : '')
       + (v.motivo ? '<div class="sub">Motivo: ' + esc(v.motivo) + '</div>' : '')
-      + '<div class="vl-it2">' + chip + (liq ? '<span class="sub">Liquidado ' + lps(liquidado(v)) + '</span>' : '') + '</div></div>';
+      + '<div class="vl-it2">' + chip + (window._nxBorr && window._nxBorr.viatico && window._nxBorr.viatico(o) ? '<span class="cc-chip mal">📝 Liquidación sin guardar</span>' : '') + (liq ? '<span class="sub">Liquidado ' + lps(liquidado(v)) + '</span>' : '') + '</div></div>';
   }
   function pintarItems(){
     var el = document.getElementById('vl-items'); if(!el) return;
@@ -21149,6 +21192,290 @@ async function _mantCompartirAviso(equipoId){
 })();
 </script>
 <!-- ══ NEXO VIÁTICOS SIN ORDEN (fin) ══ -->
+<!-- ══ NEXO VALES SIN ORDEN (inicio) ══ -->
+<script>
+// ══ NEXO VALES DE ALIMENTACIÓN SIN ORDEN (2027-01-02, Miguel: «necesito poder hacer vales de alimentación que no estén ligados a ninguna
+//    orden (similar a lo que hicimos con los viáticos); que los campos que se llenan en automático con la orden los pueda llenar manual
+//    (desayuno, almuerzo, cena, media noche, valor, personas, descripción, etc.), siempre con el formato actual») ══
+// · Administración → «🍽️ Vales». Solo Gerencia, como los viáticos sin orden: se guarda en finanzas/<raíz>/vales/<id> (reglas v20), fuera del
+//   árbol que guarda saveDB. Número por empresa: VA-0001, VA-0002… con el contador finanzas/<raíz>/vales/_ultimo (solo sube).
+// · El comprobante es el MISMO de las órdenes (_valeComprobanteImprimir): aquí solo se le arma una «orden» con lo escrito a mano. Va como
+//   cerrada para que el monto quede tal como se guardó (una orden abierta lo recalcula al abrirla).
+// · Lo que se escribe se guarda solo en este equipo (window._nxBorr) hasta que se toca «Guardar».
+(function(){
+  'use strict';
+  var R = (typeof _RAIZ_APP !== 'undefined' && _RAIZ_APP) ? _RAIZ_APP : 'montasa';
+  var EMP = R === 'montasa' ? 'MT RENTAL' : String(R).toUpperCase();   // (sin nombrar las otras raíces: crear_monhagro.js las cuenta)
+  var BASE = 'finanzas/' + R + '/vales', CONT = BASE + '/_ultimo', BP = 'vale_' + R + '_';
+  var REGLA = '🔒 Falta publicar en la base la regla de los vales sin orden (reglas v20).';
+  var T = [['desayuno', '🌅 Desayuno'], ['almuerzo', '🍽️ Almuerzo'], ['cena', '🌙 Cena'], ['media_noche', '🌃 Media noche']];
+  var NOM = { desayuno: 'Desayuno', almuerzo: 'Almuerzo', cena: 'Cena', media_noche: 'Media Noche' };
+  var st = { lista: {}, ok: false, err: '', q: '', modo: 'lista', id: null, f: null, recup: 0, cont: null, escuchando: false, conectado: true, guardando: false };
+
+  // ── Utilidades ───────────────────────────────────────────────────────────
+  function db(){ return window._fbDB; }
+  function B(){ return window._nxBorr; }
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function num(v){ v = parseFloat(v); return isFinite(v) ? v : 0; }
+  function r2(v){ return Math.round(num(v) * 100) / 100; }
+  function lps(n){ return 'L. ' + num(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fIso(s){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? m[3] + '/' + m[2] + '/' + m[1] : (s || ''); }
+  function norm(s){ return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim().toUpperCase(); }
+  function limpio(s, n){ return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n); }
+  function aviso(t, mal){ try{ toast(t, mal); }catch(e){ if(mal) alert(t); } }
+  function TS(){ try{ return firebase.database.ServerValue.TIMESTAMP; }catch(e){ return Date.now(); } }
+  function quien(){ var r = (window._nxAcceso || {}).registro || {}; return ((r.nombre || '') + ' ' + (r.apellido || '')).trim(); }
+  function valores(x){ return Array.isArray(x) ? x.filter(Boolean) : Object.keys(x || {}).map(function(k){ return x[k]; }).filter(Boolean); }
+  function precio(){ try{ return num(_pv()) || 150; }catch(e){ return 150; } }
+  function subir(){ var c = document.getElementById('vac-c'); if(c) c.scrollTop = 0; }
+
+  // ── Lectura de la base (solo Gerencia: regla de Finanzas) ───────────────
+  function escuchar(){
+    var d = db(); if(!d || !d.ref){ setTimeout(escuchar, 1500); return; }
+    if(st.escuchando) return; st.escuchando = true;
+    d.ref(BASE).on('value', function(s){
+      var v = s.val() || {}, l = {};
+      Object.keys(v).forEach(function(k){ var x = v[k]; if(x && typeof x === 'object') l[k] = Object.assign({}, x, { id: x.id || k, personas: valores(x.personas), comidas: x.comidas || {} }); });
+      st.lista = l; st.ok = true; st.err = ''; refrescar();
+    }, function(e){ st.err = (e && e.message) || 'sin permiso'; st.escuchando = false; refrescar(); });
+    try{ d.ref('.info/connected').on('value', function(s){ st.conectado = !!s.val(); }); }catch(e){}
+  }
+  function malEscribir(e){
+    var m = String((e && (e.code || e.message)) || e || '');
+    alert((/PERMISSION_DENIED|permission/i.test(m) ? REGLA : 'No se guardó el vale: ' + m) + '\n\nLo que escribiste sigue aquí y queda guardado en este equipo.');
+  }
+
+  // ── El vale → la «orden» que entiende el comprobante de siempre ──────────
+  function entradas(x){   // igual que en las órdenes: una entrada por comida y por cada vez, con el monto de TODAS las personas
+    var np = Math.max(1, x.personas.length), out = [];
+    T.forEach(function(t){ var c = x.comidas[t[0]]; if(!c) return; for(var i = 0; i < (c.cant || 1); i++) out.push({ tipo: t[0], monto: r2(c.valor * np), personas: np }); });
+    return out;
+  }
+  function orden(x){ return { id: x.id, correlativo: x.correlativo, cerrado: true, estado: 'Completado', equipoId: '-', clienteNombre: x.equipo || '', tecnicos: x.personas.slice(), vales: entradas(x), fechaFin: x.fecha }; }
+  function totalDe(x){ return r2(entradas(x).reduce(function(s, v){ return s + v.monto; }, 0)); }
+  function comidasTxt(x){ var s = entradas(x); return s.length ? _nxValesTexto(s, NOM, ' + ') : ''; }
+  window.imprimirValeLibre = function(id){ var x = st.lista[id]; if(x) _valeComprobanteImprimir(orden(x), x.descripcion); };   // también la usa descargarValePDF
+
+  // ── Formulario ───────────────────────────────────────────────────────────
+  function vacio(){ var c = {}; T.forEach(function(t){ c[t[0]] = { on: false, cant: 1, valor: precio() }; });
+    return { fecha: (typeof _nxHoy === 'function') ? _nxHoy() : '', descripcion: '', equipo: '', personas: [''], comidas: c }; }
+  function deVale(x){ var f = vacio(); f.fecha = x.fecha || ''; f.descripcion = x.descripcion || ''; f.equipo = x.equipo || ''; f.personas = x.personas.length ? x.personas.slice() : [''];
+    T.forEach(function(t){ var c = x.comidas[t[0]]; if(c) f.comidas[t[0]] = { on: true, cant: c.cant || 1, valor: c.valor }; }); return f; }
+  // Lo escrito, ya limpio: { fecha, descripcion, equipo, personas, comidas } solo con lo que va al vale
+  function limpiar(f){ var c = {};
+    T.forEach(function(t){ var k = f.comidas[t[0]]; if(k && k.on) c[t[0]] = { cant: Math.min(30, Math.max(1, parseInt(k.cant, 10) || 1)), valor: r2(k.valor) }; });
+    // la coma separa personas en las órdenes: dentro de un nombre se cambia por espacio
+    return { fecha: f.fecha || '', descripcion: limpio(f.descripcion, 160), equipo: limpio(f.equipo, 60), personas: f.personas.map(function(p){ return limpio(String(p || '').replace(/,/g, ' '), 60); }).filter(Boolean), comidas: c }; }
+  function canon(x){ return JSON.stringify([x.fecha || '', x.descripcion || '', x.equipo || '', x.personas, T.map(function(t){ var c = x.comidas[t[0]]; return c ? [c.cant || 1, r2(c.valor)] : 0; })]); }
+  function guardado(){ return st.lista[st.id] || null; }
+  function conAlgo(f){ var l = limpiar(f); return !!(l.descripcion || l.equipo || l.personas.length || Object.keys(l.comidas).length); }
+  function grabar(){
+    if(!B() || !st.f) return;
+    var k = BP + st.id, g = guardado(), a = B().leer(k);
+    if(g ? canon(limpiar(st.f)) === canon(g) : !conAlgo(st.f)){ if(a) B().borrar(k); B().estado('vf-est'); return; }
+    B().guardar(k, { nuevo: !g, f: st.f, base: a ? a.base : (g ? canon(g) : '') }, function(ok){ B().estado('vf-est', ok); });
+  }
+  function leerForm(){
+    var f = st.f; if(!f || !document.getElementById('vf-desc')) return;
+    var g = function(id){ var e = document.getElementById(id); return e ? e.value : ''; };
+    f.fecha = g('vf-fecha'); f.descripcion = g('vf-desc'); f.equipo = g('vf-equipo');
+    f.personas = f.personas.map(function(_, i){ return g('vf-per-' + i); });
+    T.forEach(function(t){ var k = t[0]; f.comidas[k] = { on: !!(document.getElementById('vf-on-' + k) || {}).checked, cant: g('vf-cant-' + k), valor: g('vf-val-' + k) }; });
+  }
+  function opciones(){
+    var ps = []; try{ ps = _viatPersonal(); }catch(e){}
+    return '<datalist id="vf-lista">' + ps.map(function(n){ return '<option value="' + esc(n) + '">'; }).join('') + '</datalist>'
+      + '<datalist id="vf-equipos">' + valores(DB.equipos).filter(function(e){ return e.codigo && !e.esEquipoCliente && !e.esGenerico; }).map(function(e){ return '<option value="' + esc(e.codigo + (e.marca ? ' - ' + e.marca : '')) + '">'; }).join('') + '</datalist>';
+  }
+  function pintarForm(r){
+    var g = guardado(), b = null;
+    if(!st.f){
+      b = B() && B().leer(BP + st.id); st.recup = b ? b.ts : 0;
+      st.f = b ? JSON.parse(JSON.stringify(b.f)) : g ? deVale(g) : vacio();
+    }
+    var f = st.f, a = B() && B().leer(BP + st.id), choque = st.recup && g && a && a.base !== canon(g);
+    r.innerHTML = (st.recup ? '<div class="nx-borr">♻️ <b>Recuperamos lo que tenías sin guardar</b> de ' + B().cuando(st.recup) + ' Revisa y toca «💾 Guardar vale».'
+        + (choque ? '<div class="ch">⚠️ El vale guardado cambió después de este borrador. Si guardas, se reemplaza lo que está guardado.</div>' : '')
+        + '<div class="bs"><button type="button" data-vf="descartar" data-id="' + esc(st.id) + '">🗑 Descartar</button></div></div>' : '')
+      + '<div class="card"><div class="nm">' + (g ? '✏️ Editar vale ' + esc(g.correlativo) : '➕ Nuevo vale de alimentación') + '</div><div class="sub">Empresa: <b>' + esc(EMP) + '</b> · sin orden de trabajo</div>'
+      + (B() ? '<div style="margin-top:6px">' + B().linea('vf-est') + '</div>' : '')
+      + '<div class="g2"><div><label for="vf-fecha">Fecha</label><input type="date" id="vf-fecha" value="' + esc(f.fecha) + '"></div>'
+      + '<div><label for="vf-equipo">Equipo (opcional)</label><input id="vf-equipo" list="vf-equipos" maxlength="60" autocomplete="off" placeholder="Ej. MT-59" value="' + esc(f.equipo) + '"></div></div>'
+      + '<label for="vf-desc">Descripción: ¿por qué se da el vale?</label><textarea id="vf-desc" rows="2" maxlength="160" placeholder="Ej. inventario de fin de año">' + esc(f.descripcion) + '</textarea></div>'
+      + '<div class="card"><div class="nm">👥 Personas</div><div class="sub">Elige de la lista o escribe el nombre. Cada persona firma el vale.</div><div id="vf-personas">'
+      + f.personas.map(function(p, i){ return '<div class="vf-p"><input id="vf-per-' + i + '" list="vf-lista" maxlength="60" autocomplete="off" aria-label="Persona ' + (i + 1) + '" placeholder="Persona ' + (i + 1) + '" value="' + esc(p) + '">'
+        + (f.personas.length > 1 ? '<button type="button" class="bt" data-vf="quitar" data-i="' + i + '" aria-label="Quitar persona ' + (i + 1) + '">✕</button>' : '') + '</div>'; }).join('')
+      + '</div><button type="button" class="vf-mas" data-vf="mas">➕ Agregar persona</button></div>'
+      + '<div class="card"><div class="nm">🍽️ Comidas</div><div class="sub">Marca las que correspondan. El valor es por persona y por comida.</div>'
+      + T.map(function(t){ var k = t[0], c = f.comidas[k];
+        return '<div class="vf-c' + (c.on ? ' on' : '') + '" id="vf-fila-' + k + '"><label class="vf-cn"><input type="checkbox" id="vf-on-' + k + '"' + (c.on ? ' checked' : '') + '><span>' + t[1] + '</span></label>'
+          + '<div><label for="vf-cant-' + k + '">Cantidad</label><input type="number" id="vf-cant-' + k + '" min="1" max="30" step="1" inputmode="numeric" value="' + esc(c.cant) + '"></div>'
+          + '<div><label for="vf-val-' + k + '">Valor (L.)</label><input type="number" id="vf-val-' + k + '" min="0" step="0.01" inputmode="decimal" value="' + esc(c.valor) + '"></div></div>'; }).join('')
+      + '</div>' + opciones()
+      + '<div class="vf-total"><span>TOTAL <small id="vf-cuenta"></small></span><b id="vf-total"></b></div>'
+      + '<div class="card"><div class="sub">Así saldrá el concepto en el vale:</div><div id="vf-concepto" style="font-weight:700;font-size:13px;margin-top:4px;line-height:1.45"></div></div>'
+      + '<div class="vf-btns dos"><button type="button" class="vf-b" data-vf="cancelar">Cancelar</button><button type="button" class="vf-b gu" data-vf="guardar">💾 Guardar vale</button></div>';
+    if(st.recup && B()) B().estado('vf-est', true);
+    cuentas();
+  }
+  function cuentas(){
+    var l = limpiar(st.f), np = l.personas.length, e = function(id){ return document.getElementById(id); }; if(!e('vf-total')) return;
+    T.forEach(function(t){ var x = e('vf-fila-' + t[0]); if(x) x.classList.toggle('on', !!l.comidas[t[0]]); });
+    e('vf-total').textContent = lps(np ? totalDe(l) : 0);
+    e('vf-cuenta').textContent = np > 1 && Object.keys(l.comidas).length ? '(' + np + ' personas × ' + lps(totalDe(l) / np) + ')' : '';
+    e('vf-concepto').textContent = ('VALE DE ALIMENTACION - ' + (comidasTxt(l) || '…') + ' POR ' + (l.descripcion || '…') + (l.equipo ? ' CON EQUIPO ' + l.equipo : '')).toUpperCase();
+  }
+  function revisar(l){
+    var e = [];
+    if(!/^20\d\d-\d\d-\d\d$/.test(l.fecha)) e.push('Pon la fecha');
+    if(!l.descripcion) e.push('Escribe la descripción (por qué se da el vale)');
+    if(!l.personas.length) e.push('Agrega al menos una persona');
+    if(!Object.keys(l.comidas).length) e.push('Marca al menos una comida');
+    T.forEach(function(t){ var c = l.comidas[t[0]]; if(c && !(c.valor > 0)) e.push(NOM[t[0]] + ': el valor debe ser mayor que cero'); });
+    return e;
+  }
+  function numero(f){
+    if(f.n) return Promise.resolve(f.n);   // ya se había tomado (falló al guardar y se vuelve a intentar)
+    return db().ref(CONT).transaction(function(c){ return (parseInt(c, 10) || 0) + 1; }).then(function(r){
+      var n = r && r.committed ? parseInt(r.snapshot.val(), 10) : 0; if(!n) throw new Error('no se pudo tomar el número');
+      f.n = n; return n; });
+  }
+  function guardar(btn){
+    leerForm(); if(!st.f || st.guardando) return;
+    var f = st.f, id = st.id, g = guardado(), l = limpiar(f), err = revisar(l), k = BP + id, a = B() && B().leer(k);
+    if(err.length){ alert('⚠️ Revisa antes de guardar:\n\n• ' + err.join('\n• ')); return; }
+    var rep = l.personas.filter(function(p, i){ return l.personas.map(norm).indexOf(norm(p)) !== i; });
+    if(rep.length && !confirm('Esta persona está repetida:\n\n• ' + rep.join('\n• ') + '\n\nCada renglón cuenta como una persona y suma al total. ¿Es correcto?')) return;
+    var altos = T.filter(function(t){ return l.comidas[t[0]] && l.comidas[t[0]].valor > 1000; }).map(function(t){ return NOM[t[0]] + ': ' + lps(l.comidas[t[0]].valor) + ' por persona'; });
+    if(altos.length && !confirm('Valores altos:\n\n• ' + altos.join('\n• ') + '\n\n¿Son correctos?')) return;
+    if(g && a && a.base !== canon(g) && !confirm('⚠️ El vale guardado cambió después de que empezaste a escribir.\n\nSi guardas, se reemplaza lo que está guardado. ¿Guardar de todos modos?')) return;
+    if(!st.conectado){ alert('Sin señal.\n\nEl vale necesita conexión para guardarse' + (g ? '' : ' y tomar su número (VA-…)') + '. Lo que escribiste queda guardado en este equipo: vuelve a tocar «Guardar» cuando tengas señal.'); return; }
+    st.guardando = true; btn.disabled = true;
+    (g ? Promise.resolve(g.n) : numero(f)).then(function(n){
+      var d = Object.assign({}, l, { id: id, n: n, correlativo: 'VA-' + String(n).padStart(4, '0'), empresa: EMP, total: totalDe(l), modificado: TS(), modificadoPor: quien() });
+      if(!g){ d.creado = TS(); d.creadoPor = quien(); }
+      return db().ref(BASE + '/' + id).update(d).then(function(){
+        st.lista[id] = Object.assign({}, g || {}, d, { modificado: Date.now() }); if(B()) B().borrar(k);
+        if(st.f === f){ st.f = null; st.modo = 'ver'; st.id = id; pintar(); subir(); } aviso('💾 Vale ' + d.correlativo + ' guardado ✓'); });
+    }).catch(function(e){ grabar(); malEscribir(e); }).then(function(){ st.guardando = false; btn.disabled = false; });
+  }
+
+  // ── Lista y detalle ──────────────────────────────────────────────────────
+  window._vfPintar = function(c){ escuchar(); if(st.cont === c && document.getElementById('vf-raiz')) return; st.cont = c; pintar(); };   // ya en pantalla: no borrar lo que se escribe
+  function raiz(){ return document.getElementById('vf-raiz'); }
+  function refrescar(){   // llegó algo de la base: no se toca el formulario ni el buscador
+    if(!raiz() || st.modo === 'form') return;
+    var b = document.getElementById('vf-borr'); if(st.modo !== 'lista' || !b || (st.err && !st.ok)) return pintar();
+    b.innerHTML = borradores(); pintarItems();
+  }
+  function pintar(){
+    var c = st.cont; if(!c || !document.body.contains(c)) return;
+    if(!raiz()) c.innerHTML = '<div id="vf-raiz"></div>';
+    var r = raiz(); if(!r) return;
+    if(st.modo === 'form') return pintarForm(r);
+    if(st.modo === 'ver' && guardado()) return pintarVer(r);
+    st.modo = 'lista'; st.id = null;
+    r.innerHTML = '<div class="card vf-cab"><div style="flex:1;min-width:200px"><div class="nm">🍽️ Vales sin orden · ' + esc(EMP) + '</div>'
+      + '<div class="sub">Vales de alimentación que no van ligados a una orden de trabajo.</div></div>'
+      + (st.err && !st.ok ? '' : '<button type="button" class="bt bp" data-vf="nuevo" style="flex:none">➕ Nuevo vale</button>') + '</div>'
+      + '<div id="vf-borr">' + borradores() + '</div>'
+      + '<input id="vf-buscar" placeholder="🔍 Buscar por número, persona o descripción" value="' + esc(st.q) + '" style="margin:0 0 10px"><div id="vf-items"></div>';
+    pintarItems();
+  }
+  function borradores(){
+    if(!B() || (st.err && !st.ok)) return '';
+    return B().lista(BP).map(function(x){
+      var id = x.k.slice(BP.length), g = st.lista[id], f = x.d.f; if(!f) return '';
+      var l = limpiar(f); if(g && canon(l) === canon(g)){ B().borrar(x.k); return ''; }
+      return '<div class="nx-borr">📝 <b>' + (g ? 'Corrección sin guardar de ' + esc(g.correlativo) : 'Vale nuevo sin guardar') + '</b> · ' + B().cuando(x.d.ts)
+        + '<br>' + [l.descripcion, l.personas.join(', '), l.personas.length ? lps(totalDe(l)) : ''].filter(Boolean).map(esc).join(' · ')
+        + '<div class="bs"><button type="button" class="pri" data-vf="seguir" data-id="' + esc(id) + '">✏️ Continuar</button><button type="button" data-vf="descartar" data-id="' + esc(id) + '">🗑 Descartar</button></div></div>'; }).join('');
+  }
+  function pintarItems(){
+    var el = document.getElementById('vf-items'); if(!el) return;
+    if(st.err && !st.ok){ el.innerHTML = '<div class="card" style="text-align:center"><div style="font-size:30px">🔒</div><div class="nm" style="margin:6px 0">Solo Gerencia</div><div class="sub">Los vales sin orden solo se ven en equipos aprobados como <b>Gerencia</b>.</div></div>'; return; }
+    if(!st.ok){ el.innerHTML = '<div class="card" style="text-align:center;color:#667085">Cargando vales…</div>'; return; }
+    var q = norm(st.q), l = Object.keys(st.lista).map(function(k){ return st.lista[k]; })
+      .filter(function(x){ return !q || norm([x.correlativo, x.descripcion, x.equipo, fIso(x.fecha)].concat(x.personas).join(' ')).indexOf(q) >= 0; }).sort(function(a, b){ return (b.n || 0) - (a.n || 0); });
+    el.innerHTML = l.length ? l.map(function(x){ return '<div class="card vf-it" role="button" tabindex="0" data-vf="ver" data-id="' + esc(x.id) + '"><div class="vf-it1"><b>' + esc(x.correlativo) + '</b><b>' + lps(totalDe(x)) + '</b></div>'
+        + '<div class="sub">' + [fIso(x.fecha), comidasTxt(x), x.personas.length + ' persona' + (x.personas.length === 1 ? '' : 's')].filter(Boolean).map(esc).join(' · ') + '</div><div class="sub">' + esc(x.descripcion) + '</div></div>'; }).join('')
+      : '<div class="card" style="text-align:center;color:#667085">' + (q ? 'Nada coincide con la búsqueda.' : 'Todavía no hay vales sin orden. Toca «➕ Nuevo vale».') + '</div>';
+  }
+  function pintarVer(r){
+    var x = guardado(), np = x.personas.length, b = B() && B().leer(BP + x.id), d = function(t, v){ return '<div class="vf-d"><span>' + t + '</span><b>' + v + '</b></div>'; };
+    if(b && canon(limpiar(b.f)) === canon(x)){ B().borrar(BP + x.id); b = null; }
+    r.innerHTML = '<button type="button" class="bt" data-vf="lista" style="margin-bottom:10px">← Vales</button>'
+      + (b ? '<div class="nx-borr">📝 <b>Tienes una corrección sin guardar</b> de ' + B().cuando(b.ts) + '<div class="bs"><button type="button" class="pri" data-vf="seguir" data-id="' + esc(x.id) + '">✏️ Continuar</button><button type="button" data-vf="descartar" data-id="' + esc(x.id) + '">🗑 Descartar</button></div></div>' : '')
+      + '<div class="card"><div class="nm">Vale de alimentación ' + esc(x.correlativo) + '</div><div class="sub">' + esc(EMP) + ' · sin orden de trabajo' + (x.creadoPor ? ' · hecho por ' + esc(x.creadoPor) : '') + '</div>'
+      + d('Fecha', esc(fIso(x.fecha))) + d('Descripción', esc(x.descripcion)) + (x.equipo ? d('Equipo', esc(x.equipo)) : '')
+      + T.filter(function(t){ return x.comidas[t[0]]; }).map(function(t){ var c = x.comidas[t[0]]; return d(t[1] + (c.cant > 1 ? ' ×' + c.cant : ''), lps(c.valor) + ' por persona'); }).join('')
+      + d('Personas (' + np + ')', x.personas.map(esc).join('<br>'))
+      + '<div class="vf-total"><span>TOTAL</span><b>' + lps(totalDe(x)) + '</b></div>'
+      + '<div class="vf-btns"><button type="button" class="vf-b ed" data-vf="editar">✏️ Editar</button><button type="button" class="vf-b pr" data-vf="imprimir">🖨 Imprimir</button><button type="button" class="vf-b dl" data-vf="pdf">📥 Descargar PDF</button></div>'
+      + '<button type="button" class="vf-b el" data-vf="eliminar">🗑 Eliminar vale</button></div>';
+  }
+  function abrirForm(id){ st.modo = 'form'; st.id = id; st.f = null; st.recup = 0; pintar(); subir(); }
+  function permiso(t){ return typeof window._nxPermisoSync !== 'function' || window._nxPermisoSync(t); }
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest && e.target.closest('[data-vf]'); if(!t || !raiz() || !raiz().contains(t)) return;
+    var a = t.getAttribute('data-vf'), id = t.getAttribute('data-id');
+    if(a === 'nuevo') return abrirForm('va' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6));
+    if(a === 'seguir'){ if(!st.lista[id] || permiso('✏️ Editar vale ' + st.lista[id].correlativo)) abrirForm(id); return; }
+    if(a === 'descartar'){
+      if(!confirm('¿Descartar lo que estaba sin guardar?\n\nSe borra el borrador de este equipo. Lo que ya está guardado en NEXO no cambia.')) return;
+      B().borrar(BP + id); st.f = null; st.recup = 0; if(st.modo === 'form') st.modo = st.lista[id] ? 'ver' : 'lista'; pintar(); return;
+    }
+    if(a === 'ver'){ st.modo = 'ver'; st.id = id; pintar(); subir(); return; }
+    if(a === 'lista'){ st.modo = 'lista'; pintar(); return; }
+    if(a === 'editar'){ if(permiso('✏️ Editar vale')) abrirForm(st.id); return; }
+    if(a === 'mas'){ leerForm(); if(st.f.personas.length >= 30){ alert('Un vale lleva hasta 30 personas. Haz otro vale para las demás.'); return; }
+      st.f.personas.push(''); pintarForm(raiz()); var u = document.getElementById('vf-per-' + (st.f.personas.length - 1)); if(u) u.focus(); return; }
+    if(a === 'quitar'){ leerForm(); st.f.personas.splice(+t.getAttribute('data-i'), 1); pintarForm(raiz()); grabar(); return; }
+    if(a === 'cancelar'){
+      var queda = B() && B().leer(BP + st.id); st.f = null; st.recup = 0; st.modo = guardado() ? 'ver' : 'lista'; pintar(); subir();
+      if(queda) aviso('📝 Quedó como borrador: lo puedes continuar'); return;
+    }
+    if(a === 'guardar') return guardar(t);
+    if(a === 'imprimir') return window.imprimirValeLibre(st.id);
+    if(a === 'pdf') return window.descargarValePDF('imprimirValeLibre', st.id);
+    if(a === 'eliminar'){ var x = guardado(); if(!x) return;
+      solicitarPINAccion(function(){ db().ref(BASE + '/' + x.id).remove().then(function(){ delete st.lista[x.id]; if(B()) B().borrar(BP + x.id); st.modo = 'lista'; pintar(); subir(); aviso('Vale ' + x.correlativo + ' eliminado ✓'); }, malEscribir); },
+        '🗑 Eliminar vale ' + x.correlativo, 'Ingresa tu PIN para eliminar este vale de alimentación'); }
+  });
+  document.addEventListener('keydown', function(e){ var t = e.target; if(t && t.classList && t.classList.contains('vf-it') && (e.key === 'Enter' || e.key === ' ')){ e.preventDefault(); t.click(); } });
+  function alEscribir(e){
+    var t = e.target; if(!t || !t.id || t.id.indexOf('vf-') !== 0) return;
+    if(t.id === 'vf-buscar'){ st.q = t.value; pintarItems(); return; }
+    if(st.modo === 'form' && st.f){ leerForm(); cuentas(); grabar(); }
+  }
+  document.addEventListener('input', alEscribir); document.addEventListener('change', alEscribir);
+  document.addEventListener('nx-borr', refrescar);
+
+  // ── Estilos ──────────────────────────────────────────────────────────────
+  (function(){
+    if(document.getElementById('nx-vf-css')) return;
+    var s = document.createElement('style'); s.id = 'nx-vf-css';
+    s.textContent = '#vf-raiz .vf-cab{display:flex;gap:10px;align-items:center;flex-wrap:wrap}#vf-raiz .vf-it{cursor:pointer}#vf-raiz .vf-it:hover{border-color:#9db4d0}'
+      + '#vf-raiz .vf-it1{display:flex;justify-content:space-between;gap:10px;align-items:baseline;font-size:15px;color:#1f3864;font-variant-numeric:tabular-nums}'
+      + '#vf-raiz .vf-p{display:flex;gap:6px;margin-top:8px}#vf-raiz .vf-p .bt{flex:none;width:42px;padding:0;color:#a8201a}'
+      + '#vf-raiz .vf-mas{width:100%;padding:10px;background:#eef4fb;color:#1f3864;border:1px dashed #9db4d0;border-radius:8px;font-weight:700;cursor:pointer;margin-top:8px;font-family:inherit;font-size:13.5px}'
+      + '#vf-raiz .vf-c{display:grid;grid-template-columns:minmax(0,1fr) 76px 96px;gap:8px;align-items:end;border:1px solid #e4e7ec;border-radius:10px;padding:8px 10px;margin-top:8px}#vf-raiz .vf-c.on{background:#f3f8ff;border-color:#9db4d0}'
+      + '#vf-raiz .vf-c label{margin:0 0 2px;font-size:11.5px}#vf-raiz .vf-c .vf-cn{display:flex;align-items:center;gap:8px;font-size:14px;color:#1d2433;cursor:pointer;min-height:38px;margin:0}'
+      + '#vf-raiz .vf-cn input{width:20px;height:20px;flex:none;margin:0}'
+      + '#vf-raiz .vf-total{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#1f3864;color:#fff;border-radius:10px;padding:11px 13px;margin:10px 0;font-size:13px;font-weight:700}#vf-raiz .vf-total b{font-size:18px;font-variant-numeric:tabular-nums;white-space:nowrap}#vf-raiz .vf-total small{font-weight:400;font-size:12px}'
+      + '#vf-raiz .vf-btns{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}#vf-raiz .vf-btns.dos{grid-template-columns:1fr 2fr}'
+      + '#vf-raiz .vf-b{padding:12px 6px;border-radius:10px;border:1px solid #c9d1dc;background:#fff;font-size:13.5px;font-weight:800;color:#1f3864;cursor:pointer;font-family:inherit}#vf-raiz .vf-b:disabled{opacity:.6}'
+      + '#vf-raiz .vf-b.ed{background:#b35f00;border-color:#b35f00;color:#fff}#vf-raiz .vf-b.pr{background:#2d6a2d;border-color:#2d6a2d;color:#fff}#vf-raiz .vf-b.dl{background:#1f3864;border-color:#1f3864;color:#fff}#vf-raiz .vf-b.gu{background:#2d6a9f;border-color:#2d6a9f;color:#fff}'
+      + '#vf-raiz .vf-b.el{width:100%;margin-top:8px;background:#fdeaea;color:#a8201a;border-color:#f5c6c6}'
+      + '#vf-raiz .vf-d{display:flex;justify-content:space-between;gap:14px;border-top:1px solid #eef0f3;padding:7px 0;font-size:13.5px;margin-top:6px}#vf-raiz .vf-d+.vf-d{margin-top:0}#vf-raiz .vf-d span{color:#667085;flex:none}#vf-raiz .vf-d b{text-align:right;overflow-wrap:anywhere}'
+      + '@media(max-width:520px){#vac-ov .vs button{font-size:12px;padding:9px 2px;white-space:nowrap}}';   // cuatro botones en una línea del teléfono
+    document.head.appendChild(s);
+  })();
+  window._nxVfPrueba = { st: st, BASE: BASE, orden: orden, totalDe: totalDe };   // para pruebas
+})();
+</script>
+<!-- ══ NEXO VALES SIN ORDEN (fin) ══ -->
 <!-- ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (inicio) ══ -->
 <script>
 // ══ NEXO GERENCIA · ÓRDENES Y PENDIENTES (2026-11-26, pedido de Miguel; «sin asignar» corregido tras la auditoría de 35b6ed3) ══
@@ -22843,5 +23170,172 @@ async function _mantCompartirAviso(equipoId){
 })();
 </script>
 <script src="equipo_medidas.js"></script>
+<!-- ══ NEXO BORRADORES (inicio) ══ -->
+<script>
+// ══ NEXO BORRADOR AUTOMÁTICO DE LIQUIDACIONES (2027-01-02, Miguel: «necesito una protección en las liquidaciones de caja chica (como un
+//    auto guardado)… por error cambié de módulo y la liquidación se borró… esta protección debería de estar para todas las liquidaciones») ══
+// · Mientras se escribe, lo escrito se guarda solo EN ESTE EQUIPO (no en la base): se recupera aunque se cambie de módulo o de app, se
+//   recargue la página o se apague el equipo. Se borra al guardar la liquidación de verdad, o con «Descartar».
+// · window._nxBorr = la pieza común: la usan la liquidación de viáticos (aquí abajo), caja chica y los vales sin orden (Administración).
+// · Se guarda en localStorage con cada tecla; si no cabe (la memoria de la app es grande), en IndexedDB; si tampoco, se avisa en pantalla.
+// · «base» = cómo estaba lo guardado cuando se empezó a escribir. Si cambió después (otra persona lo corrigió), se avisa antes de pisarlo.
+(function(){
+  'use strict';
+  var PRE = 'nx_borr_', mem = {}, abierta = null;
+  function avisar(){ try{ document.dispatchEvent(new CustomEvent('nx-borr')); }catch(e){} }
+
+  // ── Respaldo en IndexedDB (solo cuando localStorage no alcanza) ──
+  function idb(){
+    if(abierta) return abierta;
+    abierta = new Promise(function(ok, mal){
+      var p = indexedDB.open('nx_borradores', 1);
+      p.onupgradeneeded = function(){ p.result.createObjectStore('b'); };
+      p.onsuccess = function(){ ok(p.result); }; p.onerror = function(){ mal(p.error); };
+    });
+    abierta.catch(function(){ abierta = null; });
+    return abierta;
+  }
+  function enIdb(k, v){
+    return idb().then(function(d){ return new Promise(function(ok, mal){
+      var t = d.transaction('b', 'readwrite'), s = t.objectStore('b'); if(v === null) s.delete(k); else s.put(v, k);
+      t.oncomplete = function(){ ok(); }; t.onerror = t.onabort = function(){ mal(t.error); }; }); });
+  }
+  try{ idb().then(function(d){
+    var s = d.transaction('b').objectStore('b'), c = s.openCursor(), hay = false;
+    c.onsuccess = function(){ var r = c.result; if(r){ if(!mem[r.key]){ mem[r.key] = r.value; hay = true; } r.continue(); } else if(hay) avisar(); };
+  }).catch(function(){}); }catch(e){}
+
+  // Equipo rechazado por Gerencia: la app borra lo guardado en localStorage (auditoría 18); aquí se vacía también este respaldo
+  document.addEventListener('nx-acceso', function(){
+    if(((window._nxAcceso || {}).registro || {}).estado !== 'rechazado') return;
+    mem = {}; try{ idb().then(function(d){ d.transaction('b', 'readwrite').objectStore('b').clear(); }).catch(function(){}); }catch(e){}
+  });
+
+  // ── La pieza común ──
+  function leer(k){
+    var t = null; try{ t = localStorage.getItem(PRE + k); }catch(e){}
+    if(t){ try{ return JSON.parse(t); }catch(e){} }
+    return mem[k] || null;
+  }
+  // al(true|false): true = quedó guardado en este equipo; false = no se pudo
+  function guardar(k, d, al){
+    d.ts = Date.now(); al = al || function(){};
+    var t = JSON.stringify(d), ok = false;
+    try{ localStorage.setItem(PRE + k, t); ok = localStorage.getItem(PRE + k) === t; }catch(e){}
+    if(ok){ if(mem[k]){ delete mem[k]; enIdb(k, null).catch(function(){}); } al(true); return; }
+    try{ localStorage.removeItem(PRE + k); }catch(e){}   // que no quede una versión vieja que le gane a la nueva
+    mem[k] = JSON.parse(t);
+    try{ enIdb(k, mem[k]).then(function(){ al(true); }, function(){ al(false); }); }catch(e){ al(false); }
+  }
+  function borrar(k){
+    try{ localStorage.removeItem(PRE + k); }catch(e){}
+    if(mem[k]){ delete mem[k]; try{ enIdb(k, null).catch(function(){}); }catch(e){} }
+  }
+  function lista(pref){   // [{ k, d }] del más nuevo al más viejo
+    var ks = {};
+    try{ for(var i = 0; i < localStorage.length; i++){ var x = localStorage.key(i); if(x && x.indexOf(PRE + pref) === 0) ks[x.slice(PRE.length)] = 1; } }catch(e){}
+    Object.keys(mem).forEach(function(k){ if(k.indexOf(pref) === 0) ks[k] = 1; });
+    return Object.keys(ks).map(function(k){ return { k: k, d: leer(k) }; }).filter(function(x){ return x.d; }).sort(function(a, b){ return (b.d.ts || 0) - (a.d.ts || 0); });
+  }
+  function hora(ts){ var d = new Date(ts), h = d.getHours(); return (h % 12 || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.'); }
+  function cuando(ts){
+    var d = new Date(ts), n = new Date(), dia = function(x){ return new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime(); }, dif = Math.round((dia(n) - dia(d)) / 864e5);
+    return (dif === 0 ? 'hoy' : dif === 1 ? 'ayer' : String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0') + '/' + d.getFullYear()) + ' a las ' + hora(ts);
+  }
+  // Línea de estado de los formularios: «💾 Se guarda solo…» → «💾 Borrador guardado en este equipo · 3:42 p. m.»
+  var TXT = '💾 Se guarda solo en este equipo mientras escribes.';
+  function linea(id){ return '<div id="' + id + '" class="nx-borr-est" role="status">' + TXT + '</div>'; }
+  function estado(id, ok){
+    var e = document.getElementById(id); if(!e) return;
+    e.classList.toggle('mal', ok === false);
+    e.textContent = ok === false ? '⚠️ Este equipo no tiene espacio para el borrador. Guarda cuanto antes.' : ok ? '💾 Borrador guardado en este equipo · ' + hora(Date.now()) : TXT;
+  }
+  window._nxBorr = { leer: leer, guardar: guardar, borrar: borrar, lista: lista, cuando: cuando, linea: linea, estado: estado };
+  window.addEventListener('storage', function(e){ if(!e.key || e.key.indexOf(PRE) === 0) avisar(); });   // otra ventana del mismo equipo
+
+  (function(){
+    if(document.getElementById('nx-borr-css')) return;
+    var s = document.createElement('style'); s.id = 'nx-borr-css';
+    s.textContent = '.nx-borr{background:#fff8e6;border:1px solid #f0c869;border-left:5px solid #e0a800;border-radius:10px;padding:10px 12px;margin:0 0 10px;font-size:13px;line-height:1.45;color:#5c4200;text-align:left}'
+      + '.nx-borr b{color:#4a3500}.nx-borr .ch{margin-top:6px;color:#a8201a;font-weight:700}'
+      + '.nx-borr .bs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.nx-borr button{min-height:38px;padding:8px 14px;border-radius:9px;border:1px solid #d8b65a;background:#fff;color:#5c4200;font-size:13px;font-weight:800;cursor:pointer;font-family:inherit}'
+      + '.nx-borr button.pri{background:#1f3864;border-color:#1f3864;color:#fff}'
+      + '.nx-borr-est{font-size:12px;color:#2d6a2d;margin:0 0 8px;text-align:left}.nx-borr-est.mal{color:#a8201a;font-weight:700}';
+    document.head.appendChild(s);
+  })();
+
+  // ══ LIQUIDACIÓN DE VIÁTICOS (de las órdenes y de los viáticos sin orden) ══════════════════════════════════════════════════════════
+  if(typeof renderLiquidacionForm !== 'function' || typeof _getViaticosOrden !== 'function') return;
+  function num(v){ v = parseFloat(v); return isFinite(v) ? v : 0; }
+  function K(){ return 'viat_' + _viaticosOrdenId; }
+  function facts(x){ x = x && x.facturas; return Array.isArray(x) ? x : Object.keys(x || {}).map(function(k){ return x[k]; }); }
+  function canon(fs){ return JSON.stringify((fs || []).filter(function(f){ return f && (f.descripcion || f.detalle || f.ndocumento || num(f.monto)); })
+    .map(function(f){ return [f.descripcion || '', f.detalle || '', f.fecha || '', f.ndocumento || '', num(f.monto)]; })); }
+  // Todo lo que hay en pantalla, también las filas a medias (con número de factura y sin monto todavía)
+  function enPantalla(){
+    var fs = [], n = _vliqFilas(), g = function(k, i){ var e = document.getElementById('vlf-' + k + '-' + i); return e ? String(e.value || '').trim() : ''; };
+    for(var i = 0; i < n; i++){
+      var f = { descripcion: g('desc', i), detalle: g('otro', i), fecha: g('fecha', i), ndocumento: g('ndoc', i), monto: num(g('monto', i)) };
+      if(!f.detalle) delete f.detalle;
+      fs.push(f.descripcion || f.detalle || f.ndocumento || f.monto ? f : null);
+    }
+    while(fs.length && !fs[fs.length - 1]) fs.pop();
+    return fs;
+  }
+  function grabar(){
+    var o = _getViaticosOrden(); if(!o || !document.getElementById('vlf-desc-0')) return;
+    var fs = enPantalla(), g = canon(facts(o.viaticos)), a = leer(K());
+    if(canon(fs) === g){ if(a) borrar(K()); estado('nx-vliq-est'); return; }
+    guardar(K(), { tipo: _viaticosTipo, folio: o.correlativo || '', base: a ? a.base : g, facturas: fs }, function(ok){ estado('nx-vliq-est', ok); });
+  }
+  function alEscribir(e){ var t = e.target; if(t && t.closest && t.closest('#vliq-facturas')) grabar(); }
+  document.addEventListener('input', alEscribir); document.addEventListener('change', alEscribir);
+
+  // El borrador que falta guardar de esa orden (null = no hay, o es igual a lo guardado)
+  function pendiente(o, tipo){
+    if(!o) return null;
+    var k = 'viat_' + o.id, b = leer(k); if(!b) return null;
+    if(canon(b.facturas) !== canon(facts(o.viaticos))) return b;
+    if(tipo !== 'libre') borrar(k);   // ya está guardado. (Viático sin orden: se borra cuando la base confirma, en _nxVlConfirmada)
+    return null;
+  }
+  function resumen(b){
+    var fs = (b.facturas || []).filter(Boolean), t = fs.reduce(function(s, f){ return s + num(f.monto); }, 0);
+    return fs.length + ' factura' + (fs.length === 1 ? '' : 's') + ' · L. ' + t.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function choque(b, o){ return b.base !== canon(facts(o && o.viaticos)) ? '<div class="ch">⚠️ La liquidación guardada cambió después de este borrador. Si guardas, se reemplaza lo que está guardado.</div>' : ''; }
+  var _rlf = renderLiquidacionForm;
+  renderLiquidacionForm = function(v, montoSol, lectura){
+    var o = null, b = null; try{ o = _getViaticosOrden(); b = pendiente(o, _viaticosTipo); }catch(e){}
+    if(!b) return (lectura ? '' : linea('nx-vliq-est')) + _rlf.apply(this, arguments);
+    if(lectura) return '<div class="nx-borr" data-borr="viat">📝 <b>Tienes una corrección sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + ').' + choque(b, o)
+      + '<div class="bs"><button type="button" class="pri" onclick="editarLiquidacionConPin()">✏️ Continuar</button><button type="button" onclick="_nxViatDescartar()">🗑 Descartar</button></div></div>' + _rlf.apply(this, arguments);
+    return '<div class="nx-borr" data-borr="viat">♻️ <b>Recuperamos lo que tenías sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + '). Revisa y toca «💾 Guardar liquidación».' + choque(b, o)
+      + '<div class="bs"><button type="button" onclick="_nxViatDescartar()">🗑 Descartar</button></div></div>' + linea('nx-vliq-est')
+      + _rlf.call(this, Object.assign({}, v, { facturas: b.facturas.slice() }), montoSol, lectura);
+  };
+  // Al abrir los viáticos se entra por «Solicitud»: ahí se avisa que hay una liquidación a medias
+  var _rmv = window.renderModalViaticos;
+  window.renderModalViaticos = function(orden){
+    var r = _rmv.apply(this, arguments);
+    try{
+      var c = document.getElementById('viaticos-content'), b = _viaticosMode === 'solicitud' ? pendiente(orden, _viaticosTipo) : null;
+      if(c && b) c.insertAdjacentHTML('afterbegin', '<div class="nx-borr" data-borr="viat-sol">📝 <b>Tienes una liquidación sin guardar</b> de ' + cuando(b.ts) + ' (' + resumen(b) + ').'
+        + '<div class="bs"><button type="button" class="pri" onclick="switchTabViaticos(\'liquidacion\')">🧾 Ver la liquidación</button></div></div>');
+    }catch(e){}
+    return r;
+  };
+  window._nxViatDescartar = function(){
+    var o = _getViaticosOrden(); if(!o) return;
+    if(!confirm('¿Descartar lo que estaba sin guardar?\n\nSe borra el borrador de este equipo. Lo que ya está guardado en NEXO no cambia.')) return;
+    borrar(K()); _viaticosMode = 'liquidacion'; renderModalViaticos(o);
+  };
+  // La llaman guardarLiquidacion y «Descargar / Imprimir» cuando ya guardaron. Viático sin orden: se espera a que la base confirme.
+  window._nxLiqGuardada = function(){ if(_viaticosTipo !== 'libre') borrar(K()); };
+  window._nxVlConfirmada = function(o){ var b = o && leer('viat_' + o.id); if(b && canon(b.facturas) === canon(facts(o.viaticos))) borrar('viat_' + o.id); };
+  window._nxBorr.viatico = function(o){ return pendiente(o, 'libre'); };
+})();
+</script>
+<!-- ══ NEXO BORRADORES (fin) ══ -->
 </body>
 </html>
